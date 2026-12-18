@@ -117,6 +117,8 @@ test('client bundle registers the package id and expected services', async () =>
   assert.equal(pkg.bugs.url, 'https://github.com/tao-legend/dsh-notes-workbench/issues')
   assert.ok(pkg.files.includes('LICENSE'))
   assert.ok(pkg.files.includes('THIRD_PARTY_NOTICES.md'))
+  assert.ok(pkg.files.includes('assets'))
+  assert.ok(pkg.files.includes('screenshots.json'))
 })
 
 test('client apply registers a right-sidebar tab and a header action, not a main page', () => {

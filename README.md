@@ -11,10 +11,18 @@
 需要 DSH 0.3.x；已在 DSH 0.3.0-rc.3 上验证（兼容范围见 `package.json` 的 `engines.dsh`）。当前从 GitHub 安装：
 
 ```sh
-dsh plugin --profile <你的 profile> add github:tao-legend/dsh-notes-workbench
+dsh plugin --profile <profile> add github:tao-legend/dsh-notes-workbench
 ```
 
 也可以在 DSH 的插件管理界面用同一个 GitHub 地址安装。源码仓库：[tao-legend/dsh-notes-workbench](https://github.com/tao-legend/dsh-notes-workbench)。
+
+## 界面预览
+
+![笔记工作台：预览模式与笔记列表](assets/screenshots/notes-preview.png)
+
+![笔记工作台：Markdown 编辑模式](assets/screenshots/notes-markdown.png)
+
+截图中的示例笔记仅用于演示。
 
 ## 使用
 

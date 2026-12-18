@@ -40,6 +40,8 @@
     "cordis.patch.yml",
     "locale",
     "icon.svg",
+    "assets",
+    "screenshots.json",
     "README.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
