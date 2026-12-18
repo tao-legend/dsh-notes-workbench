@@ -1,14 +1,14 @@
 import MarkdownIt from 'markdown-it'
 
 window.__ModuleLoader__.load({
-  id: '@local/dsh-notes-workbench',
+  id: 'dsh-notes-workbench',
   factory(require) {
     const React = require('react')
     const h = React.createElement
     const { useEffect, useMemo, useRef, useState } = React
 
     const PANEL_ID = 'dsh-notes-workbench'
-    const TAB_ID = '@local/dsh-notes-workbench'
+    const TAB_ID = 'dsh-notes-workbench:tab'
     const NS = 'dshNotesWorkbench'
     const DRAFT_KEY = 'dsh-notes-workbench:draft-v1'
     const API_BASE = './api/dsh-notes/'

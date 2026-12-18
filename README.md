@@ -6,6 +6,16 @@
 - **不调用模型**：保存、打标签、插图都不经过模型，也不做 AI 摘要或改写。
 - **本地优先**：笔记是普通 Markdown 文件。除预览中你写入的远程图片/外链会被浏览器加载，或你主动点击外链外，插件不访问网络。
 
+## 安装
+
+需要 DSH 0.3.x；已在 DSH 0.3.0-rc.3 上验证（兼容范围见 `package.json` 的 `engines.dsh`）。当前从 GitHub 安装：
+
+```sh
+dsh plugin --profile <你的 profile> add github:tao-legend/dsh-notes-workbench
+```
+
+也可以在 DSH 的插件管理界面用同一个 GitHub 地址安装。源码仓库：[tao-legend/dsh-notes-workbench](https://github.com/tao-legend/dsh-notes-workbench)。
+
 ## 使用
 
 ### 1. 设置笔记库
@@ -121,7 +131,7 @@ npm test               # 构建客户端，再运行存储层、客户端与路�
 npm run check          # 语法检查 + 构建 + 测试
 ```
 
-当前 DSH 版本：`0.3.0-rc.3`。客户端预览使用 `markdown-it`（MIT，打包进 `client.js`）；`node_modules` 不随插件运行。
+当前 DSH 版本：`0.3.0-rc.3`。客户端预览使用 `markdown-it`（MIT，打包进 `client.js`）；`node_modules` 不随插件运行。打包进 `client.js` 的第三方依赖及其许可证见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 
 ## 卸载
 

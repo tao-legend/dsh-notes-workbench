@@ -110,6 +110,13 @@ test('client bundle registers the package id and expected services', async () =>
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-layout'))
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-locale'))
   assert.match(pkg.engines.dsh, /0\.3\.0-rc\.3/)
+  assert.equal(pkg.private, undefined)
+  assert.equal(pkg.author, 'tao-legend')
+  assert.equal(pkg.homepage, 'https://github.com/tao-legend/dsh-notes-workbench#readme')
+  assert.equal(pkg.repository.url, 'git+https://github.com/tao-legend/dsh-notes-workbench.git')
+  assert.equal(pkg.bugs.url, 'https://github.com/tao-legend/dsh-notes-workbench/issues')
+  assert.ok(pkg.files.includes('LICENSE'))
+  assert.ok(pkg.files.includes('THIRD_PARTY_NOTICES.md'))
 })
 
 test('client apply registers a right-sidebar tab and a header action, not a main page', () => {
@@ -147,12 +154,12 @@ test('client apply registers a right-sidebar tab and a header action, not a main
   }
   plugin.apply(ctx)
   assert.equal(defs.length, 1)
-  assert.equal(defs[0].id, '@local/dsh-notes-workbench')
+  assert.equal(defs[0].id, 'dsh-notes-workbench:tab')
   assert.equal(defs[0].kind, 'dsh-notes-workbench')
   assert.equal(defs[0].keepMounted, true)
   assert.equal(defs[0].guide.length, 1)
   assert.ok(registrations.has('sidebar.right.pane.tab'))
-  assert.equal(registrations.get('sidebar.right.pane.tab')[0].key, '@local/dsh-notes-workbench')
+  assert.equal(registrations.get('sidebar.right.pane.tab')[0].key, 'dsh-notes-workbench:tab')
   assert.ok(!registrations.has('main'))
   assert.ok(!registrations.has('sidebar.panellist'))
   const header = registrations.get('conversation.session.header.actions')[0]

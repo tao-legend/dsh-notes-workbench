@@ -1,4 +1,4 @@
 - insert:
     - id: dsh-notes-workbench
-      name: '@local/dsh-notes-workbench'
+      name: 'dsh-notes-workbench'
       config: {}

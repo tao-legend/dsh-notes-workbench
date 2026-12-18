@@ -1,10 +1,27 @@
 {
-  "name": "@local/dsh-notes-workbench",
+  "name": "dsh-notes-workbench",
   "version": "0.1.0",
-  "private": true,
   "description": "A right-sidebar local Markdown notes workbench inside DSH: paste, tag, add images, search and edit notes without covering the conversation.",
   "icon": "./icon.svg",
   "license": "MIT",
+  "author": "tao-legend",
+  "homepage": "https://github.com/tao-legend/dsh-notes-workbench#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tao-legend/dsh-notes-workbench.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tao-legend/dsh-notes-workbench/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "notes",
+    "markdown",
+    "note-taking",
+    "sidebar"
+  ],
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -23,7 +40,9 @@
     "cordis.patch.yml",
     "locale",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
     "dsh": "^0.3.0-rc.3"
