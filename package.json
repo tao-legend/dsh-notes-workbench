@@ -17,6 +17,8 @@
   "files": [
     "index.js",
     "client.js",
+    "src",
+    "scripts",
     "lib",
     "cordis.patch.yml",
     "locale",
@@ -42,7 +44,13 @@
     }
   },
   "scripts": {
-    "test": "node tests/store.test.mjs && node tests/client.test.mjs && node tests/host-routes.test.mjs",
-    "check": "node --check index.js && node --check lib/store.js && node --check client.js && npm test"
+    "build:client": "node scripts/build-client.mjs",
+    "test": "npm run build:client && node tests/store.test.mjs && node tests/client.test.mjs && node tests/host-routes.test.mjs",
+    "check": "node --check index.js && node --check lib/store.js && node --check src/client.js && npm test",
+    "prepack": "npm run build:client"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "markdown-it": "^15.1.0"
   }
 }

@@ -40,13 +40,12 @@ const plugin = definition.factory((id) => {
 })
 const {
   zh, en, insertMarkdownBlock, findImages, parseMarkdownImageInput, parseHttpImageUrl,
-  snapshotOf, snapshotMatches, NotesWorkbench,
+  resolvePreviewImageSrc, renderMarkdown, snapshotOf, snapshotMatches, NotesWorkbench,
 } = plugin.__test
 
 const STATE_DEFAULTS = [
   null, null, true, 0, '', '', null, null, null, false, null, null,
-  false, false, 0, '', null, false, false, '', '', true, false, '',
-  null, false, null,
+  false, false, 0, '', null, false, false, '', null, false, null, 'preview',
 ]
 
 function renderWorkbench(overrides = {}) {
@@ -167,7 +166,7 @@ test('Chinese and English dictionaries cover every used key and the same placeho
   const enPlaceholders = Object.fromEntries(Object.entries(en).map(([key, value]) => [key, [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort()]))
   assert.deepEqual(zhPlaceholders, enPlaceholders)
 
-  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  const source = await readFile(new URL('../src/client.js', import.meta.url), 'utf8')
   const used = new Set()
   for (const match of source.matchAll(/\bt\('([^']+)'\)/g)) used.add(match[1])
   for (const match of source.matchAll(/\btr\(t, '([^']+)'/g)) used.add(match[1])
@@ -232,6 +231,60 @@ test('http image URLs are normalized and unsafe Markdown delimiters are encoded'
   assert.equal(parseHttpImageUrl('file:///tmp/a.png'), null)
 })
 
+test('preview renders Markdown safely and resolves note-local images', () => {
+  const id = 'n_test_123456'
+  assert.equal(
+    resolvePreviewImageSrc(`assets/${id}/image-1.png`, id),
+    `./api/dsh-notes/asset?noteId=${id}&file=image-1.png`,
+  )
+  assert.equal(resolvePreviewImageSrc('assets/n_other_123456/secret.png', id), '')
+  assert.equal(resolvePreviewImageSrc('https://example.com/pic.png', id), 'https://example.com/pic.png')
+  assert.equal(resolvePreviewImageSrc('data:image/png;base64,AAAA', id), '')
+
+  const html = renderMarkdown([
+    '# 标题',
+    '',
+    '**重点** [链接](https://example.com)',
+    '',
+    '- one',
+    '- two',
+    '',
+    '> quoted',
+    '',
+    '| A | B |',
+    '|---|---|',
+    '| 1 | 2 |',
+    '',
+    '```js',
+    'console.log(1)',
+    '```',
+    '',
+    '<script>alert(1)</script>',
+    '',
+    '[bad](javascript:alert(1))',
+    '',
+    `![图](assets/${id}/image-1.png)`,
+    '',
+    '![外链](https://example.com/pic.png)',
+    '',
+    '![丢失的图](assets/n_other_123456/secret.png)',
+  ].join('\n'), id, '图片')
+
+  assert.match(html, /<h1>标题<\/h1>/)
+  assert.match(html, /<strong>重点<\/strong>/)
+  assert.match(html, /<a href="https:\/\/example\.com"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/)
+  assert.match(html, /<ul>/)
+  assert.match(html, /<blockquote>/)
+  assert.match(html, /<table>/)
+  assert.match(html, /<pre><code class="language-js">console\.log\(1\)/)
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/)
+  assert.ok(!html.includes('<script>alert(1)</script>'))
+  assert.ok(!/href="javascript:/i.test(html))
+  assert.match(html, /<img src="\.\/api\/dsh-notes\/asset\?noteId=n_test_123456&amp;file=image-1\.png"/)
+  assert.match(html, /<img src="https:\/\/example\.com\/pic\.png"/)
+  assert.match(html, /class="dn-preview-missing-image">丢失的图<\/span>/)
+})
+
 test('dirty snapshots compare text and tag order deterministically', () => {
   const editor = { title: 'T', body: 'B', tags: ['a', 'b'], filename: 'x.md', revision: 1 }
   const baseline = snapshotOf(editor)
@@ -243,14 +296,14 @@ test('dirty snapshots compare text and tag order deterministically', () => {
 
 test('render smoke: loading, onboarding, and configured-empty views build without errors', () => {
   const loading = renderWorkbench({})
-  assert.equal(loading.stateIndex, 27)
+  assert.equal(loading.stateIndex, 24)
   assert.ok(collect(loading.tree, (node) => typeof node.text === 'string' && node.text.includes(zh.loading)).length > 0)
 
   const onboarding = renderWorkbench({
     0: { configured: false, vaultPath: '', notes: [], tags: [], total: 0, matching: 0, warnings: [] },
     2: false,
   })
-  assert.equal(onboarding.stateIndex, 27)
+  assert.equal(onboarding.stateIndex, 24)
   assert.ok(collect(onboarding.tree, (node) => node.text === zh.setupTitle).length === 1)
   assert.ok(collect(onboarding.tree, (node) => typeof node.text === 'string' && node.text.includes('Markdown + YAML front matter')).length > 0)
 
@@ -258,7 +311,7 @@ test('render smoke: loading, onboarding, and configured-empty views build withou
     0: { configured: true, vaultPath: 'D:\\notes', notes: [], tags: [], total: 0, matching: 0, warnings: [] },
     2: false,
   })
-  assert.equal(empty.stateIndex, 27)
+  assert.equal(empty.stateIndex, 24)
   assert.ok(collect(empty.tree, (node) => node.text === zh.emptyListTitle).length === 1)
   assert.ok(collect(empty.tree, (node) => node.text === zh.emptyEditorTitle).length === 1)
 })
@@ -292,25 +345,39 @@ test('render smoke: a note with tags and images, the settings dialog, and image 
   const { tree, stateIndex } = renderWorkbench({
     0: overview, 2: false, 7: editor, 8: snapshotOf(editor),
   })
-  assert.equal(stateIndex, 27)
+  assert.equal(stateIndex, 24)
   assert.ok(collect(tree, (node) => node.text === zh.saved).length === 1)
-  assert.ok(collect(tree, (node) => node.type === 'textarea' && node.props.value === editor.body).length === 1)
-  assert.ok(collect(tree, (node) => node.type === 'img' && typeof node.props.src === 'string' && node.props.src.includes('/api/dsh-notes/asset')).length === 1)
-  assert.ok(collect(tree, (node) => node.type === 'button' && node.props.className === 'dn-thumb').length === 1)
+  assert.equal(collect(tree, (node) => node.type === 'textarea').length, 0)
+  const previewHosts = collect(tree, (node) => node.props && node.props.dangerouslySetInnerHTML)
+  assert.equal(previewHosts.length, 1)
+  const previewHtml = previewHosts[0].props.dangerouslySetInnerHTML.__html
+  assert.match(previewHtml, /<h2>标题<\/h2>/)
+  assert.match(previewHtml, /api\/dsh-notes\/asset\?noteId=n_test_123456&amp;file=image-1\.png/)
+  const activeMode = collect(tree, (node) => node.type === 'button'
+    && typeof node.props.className === 'string' && node.props.className.includes('dn-mode-btn')
+    && node.props['aria-pressed'] === true)
+  assert.equal(activeMode.length, 1)
   assert.ok(collect(tree, (node) => typeof node.text === 'string' && node.text.includes('TypeScript 笔记')).length >= 1)
+
+  const editing = renderWorkbench({
+    0: overview, 2: false, 7: editor, 8: snapshotOf(editor), 23: 'markdown',
+  })
+  assert.equal(editing.stateIndex, 24)
+  assert.ok(collect(editing.tree, (node) => node.type === 'textarea' && node.props.value === editor.body).length === 1)
+  assert.equal(collect(editing.tree, (node) => node.props && node.props.dangerouslySetInnerHTML).length, 0)
 
   const withSettings = renderWorkbench({
     0: overview, 2: false, 7: editor, 8: snapshotOf(editor),
-    22: true, 23: 'D:\\notes',
+    18: true, 19: 'D:\\notes',
   })
-  assert.equal(withSettings.stateIndex, 27)
+  assert.equal(withSettings.stateIndex, 24)
   assert.ok(collect(withSettings.tree, (node) => node.props && node.props.role === 'dialog').length >= 1)
   assert.ok(collect(withSettings.tree, (node) => typeof node.type === 'function' && node.type.name === 'VaultFields').length === 1)
 
   const withPreview = renderWorkbench({
     0: overview, 2: false, 7: editor, 8: snapshotOf(editor),
-    26: { src: 'https://example.com/pic.png', alt: '示意图' },
+    22: { src: 'https://example.com/pic.png', alt: '示意图' },
   })
-  assert.equal(withPreview.stateIndex, 27)
+  assert.equal(withPreview.stateIndex, 24)
   assert.ok(collect(withPreview.tree, (node) => node.type === 'img' && node.props.src === 'https://example.com/pic.png').length === 1)
 })
