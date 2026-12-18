@@ -1,0 +1,48 @@
+{
+  "name": "@local/dsh-notes-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A right-sidebar local Markdown notes workbench inside DSH: paste, tag, add images, search and edit notes without covering the conversation.",
+  "icon": "./icon.svg",
+  "license": "MIT",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.3"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node tests/store.test.mjs && node tests/client.test.mjs && node tests/host-routes.test.mjs",
+    "check": "node --check index.js && node --check lib/store.js && node --check client.js && npm test"
+  }
+}
