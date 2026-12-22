@@ -1,7 +1,7 @@
 {
   "name": "dsh-notes-workbench",
-  "version": "0.1.0",
-  "description": "A right-sidebar local Markdown notes workbench inside DSH: paste, tag, add images, search and edit notes without covering the conversation.",
+  "version": "0.2.0",
+  "description": "A right-sidebar local Markdown notes workbench inside DSH: a CodeMirror editor with formatting tools and shortcuts, auto-save, a resizable side-by-side layout with fullscreen, images, tags and search.",
   "icon": "./icon.svg",
   "license": "MIT",
   "author": "tao-legend",
@@ -35,6 +35,7 @@
     "index.js",
     "client.js",
     "src",
+    "docs",
     "scripts",
     "lib",
     "cordis.patch.yml",
@@ -66,11 +67,18 @@
   },
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
-    "test": "npm run build:client && node tests/store.test.mjs && node tests/client.test.mjs && node tests/host-routes.test.mjs",
+    "test": "npm run build:client && node tests/editor.test.mjs && node tests/store.test.mjs && node tests/client.test.mjs && node tests/host-routes.test.mjs",
     "check": "node --check index.js && node --check lib/store.js && node --check src/client.js && npm test",
     "prepack": "npm run build:client"
   },
   "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
     "esbuild": "^0.28.2",
     "markdown-it": "^15.1.0"
   }

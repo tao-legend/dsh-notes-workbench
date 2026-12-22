@@ -14,6 +14,8 @@ await build({
   target: ['chrome120'],
   external: ['react'],
   charset: 'utf8',
+  minify: true,
+  keepNames: true,
   legalComments: 'eof',
   logLevel: 'info',
 })

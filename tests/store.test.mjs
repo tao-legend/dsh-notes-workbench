@@ -102,6 +102,48 @@ test('creates, reads, updates, renames, and rejects a stale update', async () =>
   })
 })
 
+test('uses content hashes for conflicts and can defer title-based renaming', async () => {
+  await withStore(async ({ store, vault }) => {
+    const created = await store.saveNote({ mode: 'create', title: '哈希冲突', body: '一', tags: [] })
+    assert.match(created.contentHash, /^[0-9a-f]{64}$/)
+    assert.equal((await store.getNote(created.id)).contentHash, created.contentHash)
+
+    const deferred = await store.saveNote({
+      mode: 'update', id: created.id, title: '改名但先不重命名', body: '二', tags: [],
+      expectedHash: created.contentHash, renameFile: false,
+    })
+    assert.equal(deferred.filename, created.filename)
+    assert.notEqual(deferred.contentHash, created.contentHash)
+
+    const renamed = await store.saveNote({
+      mode: 'update', id: created.id, title: '改名但先不重命名', body: '二', tags: [],
+      expectedHash: deferred.contentHash, renameFile: true,
+    })
+    assert.notEqual(renamed.filename, created.filename)
+    assert.match(renamed.filename, /改名但先不重命名\.md$/)
+    assert.notEqual(renamed.contentHash, deferred.contentHash)
+
+    // Rewrite externally while preserving the timestamp: the hash still conflicts.
+    const file = path.join(vault, renamed.filename)
+    const before = await fsp.stat(file)
+    const raw = await fsp.readFile(file, 'utf8')
+    await fsp.writeFile(file, raw.replace('二', '三'), 'utf8')
+    await fsp.utimes(file, before.atime, before.mtime)
+    await assert.rejects(
+      () => store.saveNote({
+        mode: 'update', id: created.id, title: 'x', body: 'y', tags: [], expectedHash: renamed.contentHash,
+      }),
+      (error) => error instanceof NotesError && error.code === 'conflict',
+    )
+
+    // Omitting the precondition is the explicit "overwrite with mine" path.
+    const overwritten = await store.saveNote({
+      mode: 'update', id: created.id, title: '改名但先不重命名', body: '四', tags: [], renameFile: false,
+    })
+    assert.equal(overwritten.filename, renamed.filename)
+  })
+})
+
 test('handles duplicate title collisions, inline tags, and malformed notes', async () => {
   await withStore(async ({ store, vault }) => {
     const a = await store.saveNote({ mode: 'create', title: '同名', body: '甲', tags: [] })

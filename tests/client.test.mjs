@@ -46,6 +46,7 @@ const {
 const STATE_DEFAULTS = [
   null, null, true, 0, '', '', null, null, null, false, null, null,
   false, false, 0, '', null, false, false, '', null, false, null, 'preview',
+  0, false, 224, null,
 ]
 
 function renderWorkbench(overrides = {}) {
@@ -305,14 +306,14 @@ test('dirty snapshots compare text and tag order deterministically', () => {
 
 test('render smoke: loading, onboarding, and configured-empty views build without errors', () => {
   const loading = renderWorkbench({})
-  assert.equal(loading.stateIndex, 24)
+  assert.equal(loading.stateIndex, 28)
   assert.ok(collect(loading.tree, (node) => typeof node.text === 'string' && node.text.includes(zh.loading)).length > 0)
 
   const onboarding = renderWorkbench({
     0: { configured: false, vaultPath: '', notes: [], tags: [], total: 0, matching: 0, warnings: [] },
     2: false,
   })
-  assert.equal(onboarding.stateIndex, 24)
+  assert.equal(onboarding.stateIndex, 28)
   assert.ok(collect(onboarding.tree, (node) => node.text === zh.setupTitle).length === 1)
   assert.ok(collect(onboarding.tree, (node) => typeof node.text === 'string' && node.text.includes('Markdown + YAML front matter')).length > 0)
 
@@ -320,7 +321,7 @@ test('render smoke: loading, onboarding, and configured-empty views build withou
     0: { configured: true, vaultPath: 'D:\\notes', notes: [], tags: [], total: 0, matching: 0, warnings: [] },
     2: false,
   })
-  assert.equal(empty.stateIndex, 24)
+  assert.equal(empty.stateIndex, 28)
   assert.ok(collect(empty.tree, (node) => node.text === zh.emptyListTitle).length === 1)
   assert.ok(collect(empty.tree, (node) => node.text === zh.emptyEditorTitle).length === 1)
 })
@@ -354,8 +355,8 @@ test('render smoke: a note with tags and images, the settings dialog, and image 
   const { tree, stateIndex } = renderWorkbench({
     0: overview, 2: false, 7: editor, 8: snapshotOf(editor),
   })
-  assert.equal(stateIndex, 24)
-  assert.ok(collect(tree, (node) => node.text === zh.saved).length === 1)
+  assert.equal(stateIndex, 28)
+  assert.ok(collect(tree, (node) => typeof node.text === 'string' && node.text.startsWith(zh.saved)).length === 1)
   assert.equal(collect(tree, (node) => node.type === 'textarea').length, 0)
   const previewHosts = collect(tree, (node) => node.props && node.props.dangerouslySetInnerHTML)
   assert.equal(previewHosts.length, 1)
@@ -371,15 +372,19 @@ test('render smoke: a note with tags and images, the settings dialog, and image 
   const editing = renderWorkbench({
     0: overview, 2: false, 7: editor, 8: snapshotOf(editor), 23: 'markdown',
   })
-  assert.equal(editing.stateIndex, 24)
-  assert.ok(collect(editing.tree, (node) => node.type === 'textarea' && node.props.value === editor.body).length === 1)
+  assert.equal(editing.stateIndex, 28)
+  assert.ok(collect(editing.tree, (node) => typeof node.type === 'function'
+    && node.type.name === 'MarkdownEditor' && node.props.value === editor.body).length === 1)
+  assert.equal(collect(editing.tree, (node) => node.type === 'textarea').length, 0)
+  assert.ok(collect(editing.tree, (node) => node.props && node.props.role === 'toolbar'
+    && node.props['aria-label'] === zh.formatTools).length === 1)
   assert.equal(collect(editing.tree, (node) => node.props && node.props.dangerouslySetInnerHTML).length, 0)
 
   const withSettings = renderWorkbench({
     0: overview, 2: false, 7: editor, 8: snapshotOf(editor),
     18: true, 19: 'D:\\notes',
   })
-  assert.equal(withSettings.stateIndex, 24)
+  assert.equal(withSettings.stateIndex, 28)
   assert.ok(collect(withSettings.tree, (node) => node.props && node.props.role === 'dialog').length >= 1)
   assert.ok(collect(withSettings.tree, (node) => typeof node.type === 'function' && node.type.name === 'VaultFields').length === 1)
 
@@ -387,6 +392,6 @@ test('render smoke: a note with tags and images, the settings dialog, and image 
     0: overview, 2: false, 7: editor, 8: snapshotOf(editor),
     22: { src: 'https://example.com/pic.png', alt: '示意图' },
   })
-  assert.equal(withPreview.stateIndex, 24)
+  assert.equal(withPreview.stateIndex, 28)
   assert.ok(collect(withPreview.tree, (node) => node.type === 'img' && node.props.src === 'https://example.com/pic.png').length === 1)
 })

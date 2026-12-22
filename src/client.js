@@ -1,11 +1,23 @@
 import MarkdownIt from 'markdown-it'
+import { Compartment, EditorState } from '@codemirror/state'
+import { EditorView, keymap, placeholder } from '@codemirror/view'
+import {
+  defaultKeymap, history, historyKeymap, indentLess, indentMore, redo, undo,
+} from '@codemirror/commands'
+import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown'
+import { openSearchPanel, search, searchKeymap } from '@codemirror/search'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { tags as highlightTags } from '@lezer/highlight'
+import {
+  diffChange, insertLink, toggleCodeBlock, toggleInline, toggleLinePrefix,
+} from './markdown-commands.js'
 
 window.__ModuleLoader__.load({
   id: 'dsh-notes-workbench',
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useEffect, useMemo, useRef, useState } = React
+    const { useEffect, useLayoutEffect, useMemo, useRef, useState } = React
 
     const PANEL_ID = 'dsh-notes-workbench'
     const TAB_ID = 'dsh-notes-workbench:tab'
@@ -119,6 +131,44 @@ window.__ModuleLoader__.load({
       previewEmptyDesc: '切换到 Markdown 编辑，开始记录。',
       startEditing: '编辑正文',
       moreTags: '更多标签：{tags}',
+      localDraft: '本地草稿 · 未保存',
+      savedAt: '已保存 {time}',
+      fullscreenEnter: '全屏编辑笔记',
+      fullscreenExit: '退出全屏',
+      listToggleShow: '显示笔记列表',
+      listToggleHide: '收起笔记列表',
+      listSeparator: '调整笔记列表宽度',
+      listSeparatorHint: '拖动调整宽度；双击恢复默认',
+      formatTools: '格式工具栏',
+      fmtBold: '加粗',
+      fmtItalic: '斜体',
+      fmtStrike: '删除线',
+      fmtCode: '行内代码',
+      fmtH1: '一级标题',
+      fmtH2: '二级标题',
+      fmtH3: '三级标题',
+      fmtQuote: '引用',
+      fmtUl: '无序列表',
+      fmtOl: '有序列表',
+      fmtTask: '任务列表',
+      fmtCodeBlock: '代码块',
+      fmtLink: '插入链接',
+      fmtImage: '插入图片',
+      fmtHr: '分隔线',
+      fmtUndo: '撤销',
+      fmtRedo: '重做',
+      fmtSearch: '查找和替换',
+      fmtMore: '更多格式',
+      linkDialogTitle: '插入链接',
+      linkLabel: '链接文字',
+      linkLabelPlaceholder: '留空时使用链接地址',
+      linkUrl: '链接地址',
+      linkUrlPlaceholder: 'https://example.com 或 ./notes.md',
+      linkUrlInvalid: '请输入有效链接（不支持 javascript: 等协议）',
+      linkInsert: '插入链接',
+      overwrite: '用我的版本覆盖',
+      overwriteConfirm: '磁盘上的笔记已被外部修改。确定用当前编辑器里的内容覆盖它吗？外部修改将丢失。',
+      retrySave: '重试保存',
     }
 
     const en = {
@@ -227,6 +277,44 @@ window.__ModuleLoader__.load({
       previewEmptyDesc: 'Switch to Markdown to start writing.',
       startEditing: 'Edit content',
       moreTags: 'More tags: {tags}',
+      localDraft: 'Local draft · not saved',
+      savedAt: 'Saved {time}',
+      fullscreenEnter: 'Expand notes to full screen',
+      fullscreenExit: 'Exit full screen',
+      listToggleShow: 'Show note list',
+      listToggleHide: 'Hide note list',
+      listSeparator: 'Resize the note list',
+      listSeparatorHint: 'Drag to resize; double-click to reset',
+      formatTools: 'Formatting toolbar',
+      fmtBold: 'Bold',
+      fmtItalic: 'Italic',
+      fmtStrike: 'Strikethrough',
+      fmtCode: 'Inline code',
+      fmtH1: 'Heading 1',
+      fmtH2: 'Heading 2',
+      fmtH3: 'Heading 3',
+      fmtQuote: 'Quote',
+      fmtUl: 'Bulleted list',
+      fmtOl: 'Numbered list',
+      fmtTask: 'Task list',
+      fmtCodeBlock: 'Code block',
+      fmtLink: 'Insert link',
+      fmtImage: 'Insert image',
+      fmtHr: 'Horizontal rule',
+      fmtUndo: 'Undo',
+      fmtRedo: 'Redo',
+      fmtSearch: 'Find and replace',
+      fmtMore: 'More formatting',
+      linkDialogTitle: 'Insert link',
+      linkLabel: 'Link text',
+      linkLabelPlaceholder: 'Uses the URL when empty',
+      linkUrl: 'Link URL',
+      linkUrlPlaceholder: 'https://example.com or ./notes.md',
+      linkUrlInvalid: 'Enter a valid link (javascript: and similar schemes are not allowed)',
+      linkInsert: 'Insert link',
+      overwrite: 'Overwrite with mine',
+      overwriteConfirm: 'This note was changed outside the editor. Overwrite the file on disk with the current editor content? The external changes will be lost.',
+      retrySave: 'Retry save',
     }
 
     const CSS = `
@@ -242,6 +330,10 @@ window.__ModuleLoader__.load({
   --dn-error: var(--dsw-alias-state-error-primary);
   --dn-success: var(--dsw-alias-state-success-primary);
   --dn-warn: var(--dsw-alias-state-warn-primary);
+  --dn-syn-keyword: color-mix(in srgb, var(--dn-accent) 70%, var(--dn-text));
+  --dn-syn-string: var(--dn-success);
+  --dn-syn-number: var(--dn-warn);
+  --dn-syn-comment: var(--dn-muted);
   position: relative;
   container-type: inline-size;
   display: flex;
@@ -303,14 +395,42 @@ window.__ModuleLoader__.load({
   display: flex;
 }
 .dn-side {
-  flex: 0 0 320px;
-  width: 320px;
+  flex: 0 0 auto;
+  width: 260px;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--dn-border);
   background: var(--dn-surface);
 }
+.dn-side.dn-side-compact { width: 200px; }
+.dn-resizer {
+  flex: 0 0 5px;
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+  background: transparent;
+}
+.dn-resizer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: var(--dn-border);
+  transition: background-color 0.12s ease, width 0.12s ease, left 0.12s ease;
+}
+.dn-resizer:hover::before,
+.dn-resizer:focus-visible::before,
+.dn-resizer.dn-resizing::before {
+  left: 1.5px;
+  width: 2px;
+  background: var(--dn-accent);
+}
+.dn-resizer:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--dn-accent) 45%, transparent); }
+.dn-topbar-left { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.dn-topbar-btn-text { font-size: 11px; color: var(--dn-muted); white-space: nowrap; }
 .dn-side-head {
   flex: 0 0 auto;
   display: flex;
@@ -510,6 +630,9 @@ window.__ModuleLoader__.load({
 }
 .dn-status-dirty { color: var(--dn-warn); font-weight: 600; }
 .dn-status-saved { color: var(--dn-success); }
+.dn-status-saving { color: var(--dn-muted); }
+.dn-side-title-right { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.dn-side-collapse { width: 24px; height: 24px; }
 .dn-filename { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .dn-banner {
   display: flex;
@@ -528,6 +651,7 @@ window.__ModuleLoader__.load({
   color: var(--dn-error);
 }
 .dn-banner .dn-btn { margin-left: auto; }
+.dn-banner .dn-btn + .dn-btn { margin-left: 0; }
 .dn-tag-row {
   flex: 0 0 auto;
   display: flex;
@@ -642,6 +766,113 @@ window.__ModuleLoader__.load({
 }
 .dn-body:focus { border-color: transparent; box-shadow: none; outline: none; }
 .dn-body[readonly] { opacity: 0.78; }
+.dn-cm {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+.dn-cm .cm-editor {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: transparent;
+  color: var(--dn-text);
+  font-family: ui-monospace, "Cascadia Mono", SFMono-Regular, Consolas, "Microsoft YaHei", monospace;
+  font-size: 13px;
+  line-height: 1.7;
+  outline: none;
+}
+.dn-cm .cm-editor.cm-focused { outline: none; }
+.dn-cm .cm-scroller {
+  overflow: auto;
+  font-family: inherit;
+  line-height: inherit;
+  padding: 2px 0 14px;
+  scrollbar-width: thin;
+}
+.dn-cm .cm-content { padding: 8px 2px; caret-color: var(--dn-text); }
+.dn-cm .cm-line { padding: 0; }
+.dn-cm .cm-placeholder { color: var(--dn-muted); opacity: 0.8; }
+.dn-cm .cm-content ::selection { background: color-mix(in srgb, var(--dn-accent) 24%, transparent); }
+.dn-cm .cm-editor .cm-selectionBackground,
+.dn-cm .cm-editor.cm-focused .cm-selectionBackground,
+.dn-cm .cm-editor .cm-selectionBackground.cm-selectionBackground {
+  background: color-mix(in srgb, var(--dn-accent) 24%, transparent) !important;
+}
+.dn-cm .cm-cursor, .dn-cm .cm-dropCursor { border-left-color: var(--dn-text); border-left-width: 1.5px; }
+.dn-cm .cm-panels { background: var(--dn-surface); color: var(--dn-text); border-color: var(--dn-border); }
+.dn-cm .cm-panels.cm-panels-top { border-bottom: 1px solid var(--dn-border); }
+.dn-cm .cm-panel.cm-search { padding: 6px 4px; font: inherit; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.dn-cm .cm-panel.cm-search label { display: inline-flex; align-items: center; gap: 3px; margin: 0 2px; color: var(--dn-muted); font-size: 11px; }
+.dn-cm .cm-panel.cm-search .cm-textfield {
+  min-width: 90px;
+  padding: 3px 6px;
+  border: 1px solid var(--dn-border);
+  border-radius: 5px;
+  background: var(--dn-bg);
+  color: var(--dn-text);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.dn-cm .cm-panel.cm-search .cm-textfield:focus { border-color: var(--dn-accent); }
+.dn-cm .cm-panel.cm-search .cm-button {
+  padding: 3px 8px;
+  border: 1px solid var(--dn-border);
+  border-radius: 5px;
+  background: var(--dn-surface-2);
+  background-image: none;
+  color: var(--dn-text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.dn-cm .cm-panel.cm-search .cm-button:hover { background: color-mix(in srgb, var(--dn-text) 8%, var(--dn-surface-2)); }
+.dn-cm .cm-panel.cm-search [name="close"] { color: var(--dn-muted); cursor: pointer; font-size: 15px; padding: 2px 6px; }
+.dn-cm .cm-searchMatch { background: color-mix(in srgb, var(--dn-warn) 35%, transparent); }
+.dn-cm .cm-searchMatch.cm-searchMatch-selected { background: color-mix(in srgb, var(--dn-accent) 45%, transparent); }
+.dn-format-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 5px 0 6px;
+  border-bottom: 1px solid var(--dn-border);
+  scrollbar-width: none;
+}
+.dn-format-bar::-webkit-scrollbar { display: none; }
+.dn-fmt-group { display: inline-flex; align-items: center; gap: 1px; flex: 0 0 auto; }
+.dn-fmt-sep { flex: 0 0 auto; width: 1px; height: 16px; margin: 0 4px; background: var(--dn-border); }
+.dn-fmt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dn-muted);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dn-fmt-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--dn-text) 7%, transparent); color: var(--dn-text); }
+.dn-fmt-btn:disabled { opacity: 0.4; cursor: default; }
+.dn-fmt-btn.dn-fmt-strong { font-weight: 700; }
+.dn-fmt-btn.dn-fmt-em { font-style: italic; font-family: Georgia, "Times New Roman", serif; }
+.dn-fmt-btn.dn-fmt-strike { text-decoration: line-through; }
+.dn-fmt-btn.dn-fmt-mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11px; }
+.dn-fmt-btn.dn-fmt-hidden { display: none; }
 .dn-editor-footer {
   flex: 0 0 auto;
   display: flex;
@@ -918,18 +1149,31 @@ window.__ModuleLoader__.load({
 }
 .dn-preview-empty strong { color: var(--dn-text); font-size: 14px; }
 .dn-preview-empty .dn-onboarding-icon { margin-bottom: 0; }
-@container (max-width: 820px) {
-  .dn-side { flex: 1 1 auto; width: 100%; border-right: none; }
-  .dn-root.dn-has-editor .dn-side { display: none; }
-  .dn-root:not(.dn-has-editor) .dn-editor-area { display: none; }
+.dn-back-list { display: none; }
+.dn-root.dn-single-pane .dn-back-list { display: inline-flex; }
+.dn-root.dn-single-pane .dn-side { flex: 1 1 auto; width: 100%; }
+.dn-root.dn-single-pane.dn-has-editor .dn-side { display: none; }
+.dn-root.dn-single-pane:not(.dn-has-editor) .dn-editor-area { display: none; }
+.dn-root.dn-single-pane .dn-resizer { display: none; }
+.dn-root.dn-side-collapsed .dn-side { display: none; }
+.dn-root.dn-side-collapsed .dn-resizer { display: none; }
+.dn-root.dn-fullscreen .dn-editor-inner { max-width: 1120px; }
+.dn-root.dn-fullscreen .dn-side { background: var(--dn-bg); }
+@container (max-width: 560px) {
   .dn-root .dn-vault { display: none; }
-  .dn-editor-inner { padding: 12px 14px 0; }
+  .dn-format-bar { flex-wrap: wrap; overflow-x: visible; row-gap: 2px; }
+  .dn-editor-head { gap: 4px; }
+  .dn-editor-head .dn-btn { padding: 4px 8px; }
+  .dn-editor-head .dn-icon-btn { width: 26px; height: 26px; }
+  .dn-mode-btn { padding: 3px 6px; }
+  .dn-editor-inner { padding: 12px 12px 0; }
   .dn-editor-footer { padding-inline: 14px; }
   .dn-toolbar-hint { display: none; }
   .dn-title { font-size: 20px; }
-  .dn-topbar { padding-inline: 12px; }
+  .dn-topbar { padding-inline: 8px; }
   .dn-onboarding { padding: 20px; }
   .dn-note-excerpt { -webkit-line-clamp: 1; }
+  .dn-fmt-btn { min-width: 24px; padding: 0 4px; }
 }
 @container (max-width: 480px) {
   .dn-modal-backdrop { padding: 12px; }
@@ -1305,7 +1549,242 @@ window.__ModuleLoader__.load({
           h('circle', { cx: 8.5, cy: 9.5, r: 1.5 }),
           h('path', { d: 'm21 16-5-5-5 5-3-3-5 5' }))
       }
+      if (name === 'sidebar') {
+        return h('svg', svgProps,
+          h('rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }),
+          h('path', { d: 'M9 4v16' }),
+          h('path', { d: 'M5.5 8h1M5.5 12h1M5.5 16h1' }))
+      }
+      if (name === 'maximize') {
+        return h('svg', svgProps,
+          h('path', { d: 'M8 3H5a2 2 0 0 0-2 2v3' }),
+          h('path', { d: 'M21 8V5a2 2 0 0 0-2-2h-3' }),
+          h('path', { d: 'M16 21h3a2 2 0 0 0 2-2v-3' }),
+          h('path', { d: 'M3 16v3a2 2 0 0 0 2 2h3' }))
+      }
+      if (name === 'minimize') {
+        return h('svg', svgProps,
+          h('path', { d: 'M8 3v3a2 2 0 0 1-2 2H3' }),
+          h('path', { d: 'M21 8h-3a2 2 0 0 1-2-2V3' }),
+          h('path', { d: 'M16 21v-3a2 2 0 0 1 2-2h3' }),
+          h('path', { d: 'M3 16h3a2 2 0 0 1 2 2v3' }))
+      }
       return null
+    }
+
+    function FormatButton({ kind, glyph, label, shortcut, className, onFormat, vector }) {
+      return h('button', {
+        type: 'button',
+        className: `dn-fmt-btn${className ? ` ${className}` : ''}`,
+        title: shortcut ? `${label} (${shortcut})` : label,
+        'aria-label': label,
+        'aria-keyshortcuts': shortcut || undefined,
+        onMouseDown: (event) => event.preventDefault(),
+        onClick: () => { if (onFormat) onFormat(kind) },
+      }, glyph ? h('span', { 'aria-hidden': true }, glyph) : vector)
+    }
+
+    const AUTO_SAVE_DELAY = 800
+    const AUTO_RETRY_DELAY = 3000
+    const UI_PREFS_KEY = 'dsh-notes-workbench:ui-v1'
+    const SIDE_MIN_WIDTH = 180
+    const SIDE_MAX_WIDTH = 360
+    const SIDE_DEFAULT_WIDTH = 224
+    const SINGLE_PANE_WIDTH = 360
+
+    const markdownHighlightStyle = HighlightStyle.define([
+      { tag: highlightTags.heading, color: 'var(--dn-text)', fontWeight: '650' },
+      { tag: highlightTags.heading1, fontSize: '1.32em' },
+      { tag: highlightTags.heading2, fontSize: '1.18em' },
+      { tag: highlightTags.heading3, fontSize: '1.08em' },
+      { tag: highlightTags.strong, fontWeight: '700' },
+      { tag: highlightTags.emphasis, fontStyle: 'italic' },
+      { tag: highlightTags.strikethrough, textDecoration: 'line-through' },
+      { tag: highlightTags.link, color: 'var(--dn-accent)' },
+      { tag: highlightTags.url, color: 'var(--dn-accent)', textDecoration: 'underline' },
+      { tag: highlightTags.quote, color: 'var(--dn-muted)' },
+      { tag: highlightTags.monospace, fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, monospace' },
+      { tag: [highlightTags.meta, highlightTags.contentSeparator, highlightTags.processingInstruction], color: 'var(--dn-muted)' },
+      { tag: [highlightTags.keyword, highlightTags.controlKeyword, highlightTags.operatorKeyword, highlightTags.definitionKeyword], color: 'var(--dn-syn-keyword)' },
+      { tag: [highlightTags.string, highlightTags.docString], color: 'var(--dn-syn-string)' },
+      { tag: [highlightTags.number, highlightTags.bool, highlightTags.null, highlightTags.atom], color: 'var(--dn-syn-number)' },
+      { tag: [highlightTags.comment, highlightTags.lineComment, highlightTags.blockComment], color: 'var(--dn-syn-comment)', fontStyle: 'italic' },
+      { tag: [highlightTags.typeName, highlightTags.className, highlightTags.tagName, highlightTags.attributeName], color: 'var(--dn-syn-keyword)' },
+      { tag: [highlightTags.propertyName, highlightTags.variableName, highlightTags.definition], color: 'var(--dn-text)' },
+      { tag: highlightTags.escape, color: 'var(--dn-warn)' },
+    ])
+
+    function readUiPrefs() {
+      try {
+        const raw = window.localStorage.getItem(UI_PREFS_KEY)
+        if (!raw) return {}
+        const parsed = JSON.parse(raw)
+        return parsed && typeof parsed === 'object' ? parsed : {}
+      } catch {
+        return {}
+      }
+    }
+
+    function writeUiPrefs(patch) {
+      try {
+        const current = readUiPrefs()
+        window.localStorage.setItem(UI_PREFS_KEY, JSON.stringify({ ...current, ...patch }))
+      } catch {
+        // UI preferences are best-effort and may be unavailable.
+      }
+    }
+
+    function toSideWidth(value) {
+      const numeric = Number(value)
+      if (!Number.isFinite(numeric)) return SIDE_DEFAULT_WIDTH
+      return Math.round(Math.min(SIDE_MAX_WIDTH, Math.max(SIDE_MIN_WIDTH, numeric)))
+    }
+
+    function formatClock(iso) {
+      const date = new Date(iso)
+      if (Number.isNaN(date.getTime())) return ''
+      try {
+        return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(date)
+      } catch {
+        return date.toLocaleTimeString()
+      }
+    }
+
+    function markdownKeymapFor(handlersRef) {
+      const format = (kind) => (view) => {
+        const handler = handlersRef.current && handlersRef.current.onFormat
+        return handler ? handler(kind, view) === true : false
+      }
+      return [
+        { key: 'Mod-b', run: format('bold') },
+        { key: 'Mod-i', run: format('italic') },
+        { key: 'Mod-e', run: format('code') },
+        { key: 'Mod-k', run: format('link') },
+        { key: 'Mod-Shift-x', run: format('strike') },
+        { key: 'Mod-Shift-7', run: format('ol') },
+        { key: 'Mod-Shift-8', run: format('ul') },
+        { key: 'Mod-Shift-9', run: format('task') },
+        { key: 'Tab', run: indentMore, shift: indentLess },
+      ]
+    }
+
+    // CodeMirror owns the Markdown document while the editor is visible. The
+    // React `value` prop is only used to seed a view and to apply edits made
+    // outside it (draft restore, image insertion, formatting commands).
+    function MarkdownEditor({
+      cmRef, noteId, value, readOnly, placeholderText, ariaLabel,
+      onChange, onPaste, onFormat, onDragOver, onDrop,
+    }) {
+      const hostRef = useRef(null)
+      const editableRef = useRef(null)
+      const handlersRef = useRef({})
+      handlersRef.current.onChange = onChange
+      handlersRef.current.onPaste = onPaste
+      handlersRef.current.onFormat = onFormat
+      handlersRef.current.onDragOver = onDragOver
+      handlersRef.current.onDrop = onDrop
+
+      useEffect(() => {
+        const host = hostRef.current
+        if (!host) return undefined
+        const editable = new Compartment()
+        editableRef.current = editable
+        const view = new EditorView({
+          parent: host,
+          state: EditorState.create({
+            doc: String(value ?? ''),
+            extensions: [
+              EditorState.tabSize.of(2),
+              history(),
+              EditorView.lineWrapping,
+              EditorView.contentAttributes.of({
+                'aria-label': ariaLabel || placeholderText || '',
+                spellcheck: 'false',
+                autocapitalize: 'off',
+                autocorrect: 'off',
+              }),
+              markdown({ base: markdownLanguage }),
+              syntaxHighlighting(markdownHighlightStyle),
+              placeholder(placeholderText || ''),
+              search({ top: true }),
+              editable.of([
+                EditorState.readOnly.of(!!readOnly),
+                EditorView.editable.of(!readOnly),
+              ]),
+              keymap.of([
+                ...markdownKeymapFor(handlersRef),
+                ...markdownKeymap,
+                ...searchKeymap,
+                ...defaultKeymap,
+                ...historyKeymap,
+              ]),
+              EditorView.updateListener.of((update) => {
+                if (update.docChanged && handlersRef.current.onChange) {
+                  handlersRef.current.onChange(update.state.doc.toString())
+                }
+              }),
+              EditorView.domEventHandlers({
+                paste(event) {
+                  const onPaste = handlersRef.current.onPaste
+                  if (!onPaste) return false
+                  onPaste(event)
+                  return event.defaultPrevented === true
+                },
+                dragover(event) {
+                  const types = event.dataTransfer && event.dataTransfer.types
+                  let hasFiles = false
+                  if (types) {
+                    for (let index = 0; index < types.length; index += 1) {
+                      if (types[index] === 'Files') hasFiles = true
+                    }
+                  }
+                  const onDragOver = handlersRef.current.onDragOver
+                  if (!hasFiles || !onDragOver) return false
+                  onDragOver(event)
+                  event.stopPropagation()
+                  return true
+                },
+                drop(event) {
+                  const files = event.dataTransfer && event.dataTransfer.files
+                  const onDrop = handlersRef.current.onDrop
+                  if (!files || files.length === 0 || !onDrop) return false
+                  onDrop(event)
+                  event.stopPropagation()
+                  return true
+                },
+              }),
+            ],
+          }),
+        })
+        cmRef.current = view
+        return () => {
+          if (cmRef.current === view) cmRef.current = null
+          view.destroy()
+        }
+      }, [noteId])
+
+      useLayoutEffect(() => {
+        const view = cmRef.current
+        if (!view) return
+        const current = view.state.doc.toString()
+        const next = String(value ?? '')
+        if (current === next) return
+        view.dispatch({ changes: diffChange(current, next) })
+      }, [value, noteId])
+
+      useEffect(() => {
+        const view = cmRef.current
+        const editable = editableRef.current
+        if (!view || !editable) return
+        view.dispatch({
+          effects: editable.reconfigure([
+            EditorState.readOnly.of(!!readOnly),
+            EditorView.editable.of(!readOnly),
+          ]),
+        })
+      }, [readOnly, noteId])
+
+      return h('div', { className: 'dn-cm', ref: hostRef })
     }
 
     function VaultFields({ t, pathValue, onPathChange, error, saving, savingLabel, submitLabel, onSubmit, onPick, pickAvailable, autoFocus }) {
@@ -1335,7 +1814,7 @@ window.__ModuleLoader__.load({
     }
 
     function NotesWorkbench(props) {
-      const { t, pickDirectory } = props
+      const { t, pickDirectory, setFullscreen } = props
       const tabInfo = typeof props.useTabInfo === 'function' ? props.useTabInfo() : null
       const draftKey = `${DRAFT_KEY}:${tabInfo && tabInfo.tab && tabInfo.tab.id ? tabInfo.tab.id : 'default'}`
 
@@ -1363,11 +1842,14 @@ window.__ModuleLoader__.load({
       const [settingsSaving, setSettingsSaving] = useState(false)
       const [previewImage, setPreviewImage] = useState(null)
       const [viewMode, setViewMode] = useState('preview')
+      const [containerWidth, setContainerWidth] = useState(0)
+      const [sideCollapsed, setSideCollapsed] = useState(false)
+      const [sideWidth, setSideWidth] = useState(SIDE_DEFAULT_WIDTH)
+      const [linkDialog, setLinkDialog] = useState(null)
 
       const restoredRef = useRef(false)
       const loadSeqRef = useRef(0)
       const titleRef = useRef(null)
-      const bodyRef = useRef(null)
       const fileInputRef = useRef(null)
       const rootRef = useRef(null)
       const headerRef = useRef(null)
@@ -1377,9 +1859,29 @@ window.__ModuleLoader__.load({
       const previewRef = useRef(null)
       const previewScrollRef = useRef(0)
       const markdownScrollRef = useRef({ top: 0, start: null, end: null })
+      const cmRef = useRef(null)
+      const latestRef = useRef(null)
+      const autoRef = useRef({ timer: 0, retryTimer: 0, inflight: false, promise: null })
+      const saveNoteRef = useRef(null)
+      const uiLoadedRef = useRef(false)
+      const titleDirtyRef = useRef(false)
+      const sideDragRef = useRef(null)
+
+      latestRef.current = {
+        editor,
+        baseline,
+        overview,
+        editorError,
+        tagInput,
+        deleting,
+        uploading,
+        editorLoading,
+        saving,
+        viewMode,
+      }
 
       const dirty = useMemo(() => !snapshotMatches(editor, baseline), [editor, baseline])
-      const busy = saving || deleting || uploading > 0 || editorLoading
+      const busy = deleting || uploading > 0 || editorLoading
 
       useEffect(() => {
         const timer = window.setTimeout(() => setQueryDebounced(query.trim()), 220)
@@ -1428,6 +1930,93 @@ window.__ModuleLoader__.load({
       }, [editor, baseline, dirty, overview, draftKey])
 
       useEffect(() => {
+        try {
+          const prefs = readUiPrefs()
+          if (prefs && typeof prefs === 'object') {
+            if (typeof prefs.sideWidth === 'number') setSideWidth(toSideWidth(prefs.sideWidth))
+            if (typeof prefs.sideCollapsed === 'boolean') setSideCollapsed(prefs.sideCollapsed)
+          }
+        } catch {
+          // Preferences are optional.
+        }
+        uiLoadedRef.current = true
+        const element = rootRef.current
+        if (!element) return undefined
+        let frame = 0
+        const measure = () => {
+          const width = Math.round(element.getBoundingClientRect().width)
+          setContainerWidth((current) => (current === width ? current : width))
+        }
+        measure()
+        if (typeof ResizeObserver === 'function') {
+          const observer = new ResizeObserver(() => {
+            if (frame) return
+            frame = window.requestAnimationFrame(() => {
+              frame = 0
+              measure()
+            })
+          })
+          observer.observe(element)
+          return () => {
+            if (frame) window.cancelAnimationFrame(frame)
+            observer.disconnect()
+          }
+        }
+        window.addEventListener('resize', measure)
+        return () => window.removeEventListener('resize', measure)
+      }, [])
+
+      useEffect(() => {
+        if (!uiLoadedRef.current) return
+        writeUiPrefs({ sideWidth: toSideWidth(sideWidth) })
+      }, [sideWidth])
+
+      useEffect(() => {
+        if (!uiLoadedRef.current) return
+        writeUiPrefs({ sideCollapsed: !!sideCollapsed })
+      }, [sideCollapsed])
+
+      // Debounced auto-save. One save is in flight at a time; the effect
+      // re-arms itself after the save finishes when edits remain. Failures
+      // surface in editorError, which pauses the timer until the user retries
+      // or edits again.
+      useEffect(() => {
+        const a = autoRef.current
+        if (a.timer) {
+          window.clearTimeout(a.timer)
+          a.timer = 0
+        }
+        if (!editor || editorLoading) return undefined
+        if (saving || deleting || uploading > 0) return undefined
+        if (editorError && editorError.code !== 'warning') return undefined
+        if (snapshotMatches(editor, baseline)) return undefined
+        if (!String(editor.title || '').trim()) return undefined
+        if (a.retryTimer) {
+          window.clearTimeout(a.retryTimer)
+          a.retryTimer = 0
+        }
+        const timer = window.setTimeout(() => {
+          if (autoRef.current.timer === timer) autoRef.current.timer = 0
+          if (saveNoteRef.current) void saveNoteRef.current({ auto: true })
+        }, AUTO_SAVE_DELAY)
+        a.timer = timer
+        return () => {
+          if (a.timer === timer) {
+            window.clearTimeout(timer)
+            a.timer = 0
+          }
+        }
+      }, [editor, baseline, saving, editorLoading, deleting, uploading, editorError])
+
+      useEffect(() => () => {
+        const a = autoRef.current
+        if (a.timer) window.clearTimeout(a.timer)
+        if (a.retryTimer) window.clearTimeout(a.retryTimer)
+        a.timer = 0
+        a.retryTimer = 0
+      }, [])
+
+      useEffect(() => {
         if (!dirty) return undefined
         const handler = (event) => {
           event.preventDefault()
@@ -1450,12 +2039,12 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (editorLoading || !editor || !titleRef.current) return
         const root = rootRef.current
-        if (!root || root.clientWidth >= 820) return
+        if (!root || root.clientWidth >= SINGLE_PANE_WIDTH) return
         const active = document.activeElement
         if (!active || active === document.body || (active.closest && active.closest('.dn-side'))) {
           titleRef.current.focus()
         }
-      }, [editorLoading, editor && editor.id])
+      }, [editorLoading, editor && editor.id, containerWidth])
 
       useEffect(() => {
         if (viewMode !== 'preview') return
@@ -1464,9 +2053,13 @@ window.__ModuleLoader__.load({
       }, [viewMode, editor && editor.id])
 
       useEffect(() => {
-        if (!settingsOpen && !previewImage) return undefined
+        if (!settingsOpen && !previewImage && !linkDialog) return undefined
         const handler = (event) => {
           if (event.key !== 'Escape') return
+          if (linkDialog) {
+            setLinkDialog(null)
+            return
+          }
           if (previewImage) {
             setPreviewImage(null)
             return
@@ -1478,10 +2071,10 @@ window.__ModuleLoader__.load({
         }
         window.addEventListener('keydown', handler)
         return () => window.removeEventListener('keydown', handler)
-      }, [settingsOpen, settingsSaving, previewImage])
+      }, [settingsOpen, settingsSaving, previewImage, !!linkDialog])
 
       useEffect(() => {
-        const overlayOpen = settingsOpen || !!previewImage
+        const overlayOpen = settingsOpen || !!previewImage || !!linkDialog
         if (!overlayOpen) return undefined
         const timer = window.setTimeout(() => {
           const dialog = dialogRef.current
@@ -1528,15 +2121,10 @@ window.__ModuleLoader__.load({
             }, 0)
           }
         }
-      }, [settingsOpen, previewImage])
+      }, [settingsOpen, previewImage, !!linkDialog])
 
       function notify(kind, text) {
         setToast({ kind, text })
-      }
-
-      function confirmDiscard() {
-        if (!dirty) return true
-        return window.confirm(t('discardConfirm'))
       }
 
       async function releaseDraft(ed) {
@@ -1548,9 +2136,26 @@ window.__ModuleLoader__.load({
         }
       }
 
+      function cancelAutoTimers() {
+        const a = autoRef.current
+        if (a.timer) {
+          window.clearTimeout(a.timer)
+          a.timer = 0
+        }
+        if (a.retryTimer) {
+          window.clearTimeout(a.retryTimer)
+          a.retryTimer = 0
+        }
+      }
+
       function leaveEditor() {
-        if (!confirmDiscard()) return false
-        const previous = editor
+        const cur = latestRef.current || { editor, baseline }
+        if (cur.editor && !snapshotMatches(cur.editor, cur.baseline)) {
+          if (!window.confirm(t('discardConfirm'))) return false
+        }
+        const previous = cur.editor
+        cancelAutoTimers()
+        titleDirtyRef.current = false
         loadSeqRef.current += 1
         setEditor(null)
         setBaseline(null)
@@ -1559,13 +2164,18 @@ window.__ModuleLoader__.load({
         setImageError(null)
         setTagInput('')
         setDragOver(false)
-        void releaseDraft(previous)
+        if (previous) void releaseDraft(previous)
         return true
       }
 
       async function openNote(id) {
         if (busy) return
         if (editor && editor.id === id) return
+        if (latestRef.current && latestRef.current.editor) {
+          const flushed = await flushPendingSave()
+          if (!flushed) return
+        }
+        if (busy) return
         if (!leaveEditor()) return
         const seq = loadSeqRef.current + 1
         loadSeqRef.current = seq
@@ -1574,6 +2184,7 @@ window.__ModuleLoader__.load({
           const result = await API.getNote(id)
           if (loadSeqRef.current !== seq) return
           const note = { ...result.note, isNew: false }
+          titleDirtyRef.current = false
           setEditor(note)
           setBaseline(snapshotOf(note))
           setEditorError(null)
@@ -1592,6 +2203,11 @@ window.__ModuleLoader__.load({
 
       async function createNewNote() {
         if (busy) return
+        if (latestRef.current && latestRef.current.editor) {
+          const flushed = await flushPendingSave()
+          if (!flushed) return
+        }
+        if (busy) return
         if (!leaveEditor()) return
         const seq = loadSeqRef.current + 1
         loadSeqRef.current = seq
@@ -1602,6 +2218,7 @@ window.__ModuleLoader__.load({
           setQuery('')
           setQueryDebounced('')
           setActiveTag(null)
+          titleDirtyRef.current = false
           setEditor({
             id: result.id,
             title: '',
@@ -1627,17 +2244,18 @@ window.__ModuleLoader__.load({
         }
       }
 
-      function backToList() {
+      async function backToList() {
         if (busy) return
+        const flushed = await flushPendingSave()
+        if (!flushed) return
         leaveEditor()
       }
 
       function patchEditor(patch) {
         setEditor((prev) => prev ? { ...prev, ...patch } : prev)
-        if (editorError && editorError.field && Object.prototype.hasOwnProperty.call(patch, editorError.field)) {
-          if (editorError.code !== 'conflict' && editorError.code !== 'not-found' && editorError.code !== 'warning') {
-            setEditorError(null)
-          }
+        if (editorError && editorError.code !== 'conflict'
+          && editorError.code !== 'not-found' && editorError.code !== 'warning') {
+          setEditorError(null)
         }
       }
 
@@ -1653,7 +2271,7 @@ window.__ModuleLoader__.load({
         for (const piece of pieces) next = mergeTag(next, piece, known)
         if (next !== editor.tags) {
           setEditor({ ...editor, tags: next })
-          if (editorError && editorError.field === 'tags' && editorError.code !== 'conflict'
+          if (editorError && editorError.code !== 'conflict'
             && editorError.code !== 'not-found' && editorError.code !== 'warning') {
             setEditorError(null)
           }
@@ -1681,27 +2299,36 @@ window.__ModuleLoader__.load({
 
       function focusBodyRange(start, end) {
         window.requestAnimationFrame(() => {
-          const current = bodyRef.current
-          if (!current) return
+          const view = cmRef.current
+          if (!view) return
           const active = document.activeElement
           if (active && active.closest && active.closest('.dn-modal-backdrop')) return
-          current.focus()
-          try { current.setSelectionRange(start, end) } catch { /* noop */ }
+          const latest = latestRef.current
+          const latestBody = latest && latest.editor ? latest.editor.body : view.state.doc.toString()
+          const currentDoc = view.state.doc.toString()
+          if (currentDoc !== latestBody) view.dispatch({ changes: diffChange(currentDoc, latestBody) })
+          const length = view.state.doc.length
+          const from = Math.max(0, Math.min(Number.isFinite(start) ? start : length, length))
+          const to = Math.max(from, Math.min(Number.isFinite(end) ? end : from, length))
+          view.focus()
+          view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true })
         })
       }
 
       function insertSnippetNow(snippet) {
         if (!editor) return
-        const el = bodyRef.current
-        const start = el ? el.selectionStart : editor.body.length
-        const end = el ? el.selectionEnd : start
-        const result = insertMarkdownBlock(editor.body, start, end, snippet)
-        setEditor({ ...editor, body: result.body })
+        const view = cmRef.current
+        const base = view ? view.state.doc.toString() : editor.body
+        const selection = view
+          ? { from: view.state.selection.main.from, to: view.state.selection.main.to }
+          : { from: base.length, to: base.length }
+        const result = insertMarkdownBlock(base, selection.from, selection.to, snippet)
+        setEditor((prev) => (prev ? { ...prev, body: result.body } : prev))
         focusBodyRange(result.caret, result.caret)
       }
 
       async function handleImageFiles(fileList, appendAtEnd) {
-        if (!editor || uploading > 0 || saving || deleting) return
+        if (!editor || uploading > 0 || deleting) return
         const files = Array.from(fileList || []).filter((file) => file
           && (file.type && file.type.startsWith('image/')
             || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name || '')))
@@ -1710,10 +2337,13 @@ window.__ModuleLoader__.load({
           return
         }
         const noteSnapshot = editor
-        let workingBody = editor.body
-        const el = bodyRef.current
-        let start = appendAtEnd ? workingBody.length : (el ? el.selectionStart : workingBody.length)
-        let end = appendAtEnd ? workingBody.length : (el ? el.selectionEnd : start)
+        const view = cmRef.current
+        let workingBody = view ? view.state.doc.toString() : editor.body
+        const selection = view
+          ? { from: view.state.selection.main.from, to: view.state.selection.main.to }
+          : { from: workingBody.length, to: workingBody.length }
+        let start = appendAtEnd ? workingBody.length : selection.from
+        let end = appendAtEnd ? workingBody.length : selection.to
         let changed = false
         setImageError(null)
         setUploading((count) => count + 1)
@@ -1759,7 +2389,7 @@ window.__ModuleLoader__.load({
       }
 
       function onDragOver(event) {
-        if (!editor || uploading > 0 || saving || deleting) return
+        if (!editor || uploading > 0 || deleting) return
         const types = event.dataTransfer && event.dataTransfer.types
         if (!types) return
         let hasFiles = false
@@ -1782,60 +2412,174 @@ window.__ModuleLoader__.load({
         if (files && files.length > 0) void handleImageFiles(files, true)
       }
 
-      async function saveNote() {
-        if (!editor || saving || deleting || uploading > 0) return
-        let tags = editor.tags
-        if (tagInput.trim()) {
-          const pieces = tagInput.split(/[,，]/).map((part) => cleanTag(part)).filter(Boolean)
-          const known = (overview && overview.tags ? overview.tags : []).map((item) => item.name)
+      // One actual save request. It is deliberately independent of React
+      // state updates: refs carry the latest snapshot into and out of the
+      // async request so edits made while a save is in flight are never lost.
+      async function saveNote(options = {}) {
+        const auto = !!options.auto
+        const force = !!options.force
+        const a = autoRef.current
+        const cur = latestRef.current || {}
+        const ed = cur.editor
+        if (!ed || a.inflight) return false
+        if (cur.deleting || cur.editorLoading || (cur.uploading || 0) > 0) return false
+        const title = String(ed.title || '').trim()
+        if (!title) {
+          if (!auto) {
+            setEditorError({ message: t('titleRequired'), code: 'validation', field: 'title' })
+            if (titleRef.current) titleRef.current.focus()
+          }
+          return false
+        }
+        const sent = { title, body: ed.body, tags: [...ed.tags] }
+        a.inflight = true
+        setSaving(true)
+        setEditorError(null)
+        const run = (async () => {
+          try {
+            const payload = {
+              mode: ed.isNew ? 'create' : 'update',
+              id: ed.id,
+              title,
+              body: sent.body,
+              tags: sent.tags,
+            }
+            if (!ed.isNew) {
+              if (!force) {
+                if (ed.contentHash) payload.expectedHash = ed.contentHash
+                else if (ed.revision !== null && ed.revision !== undefined) payload.expectedRevision = ed.revision
+              }
+              payload.renameFile = options.rename === true
+            }
+            const result = await API.saveNote(payload)
+            const saved = { ...result.note, isNew: false }
+            const now = latestRef.current || {}
+            if (now.editor && now.editor.id === ed.id) {
+              const nextEditor = {
+                ...now.editor,
+                created: saved.created,
+                updated: saved.updated,
+                filename: saved.filename,
+                revision: saved.revision,
+                isNew: false,
+              }
+              if (saved.contentHash) nextEditor.contentHash = saved.contentHash
+              const nextBaseline = snapshotOf(ed)
+              latestRef.current = { ...now, editor: nextEditor, baseline: nextBaseline }
+              setEditor(nextEditor)
+              setBaseline(nextBaseline)
+            }
+            if (ed.isNew || options.rename === true) titleDirtyRef.current = false
+            setImageError(null)
+            setRefreshTick((tick) => tick + 1)
+            if (!auto) notify('success', t('saveSuccess'))
+            if (result.note.warning) {
+              setEditorError({ message: result.note.warning, code: 'warning', field: null })
+            }
+            return true
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error)
+            const code = error && error.code ? error.code : 'save-failed'
+            setEditorError({
+              message,
+              code,
+              field: errorFieldFromMessage(message),
+              retryable: code !== 'conflict' && code !== 'not-found' && code !== 'validation',
+            })
+            if (auto && !options.retry
+              && code !== 'conflict' && code !== 'not-found' && code !== 'validation' && code !== 'invalid-input') {
+              if (a.retryTimer) window.clearTimeout(a.retryTimer)
+              const retryHandle = window.setTimeout(() => {
+                if (a.retryTimer === retryHandle) a.retryTimer = 0
+                if (saveNoteRef.current) void saveNoteRef.current({ auto: true, retry: true })
+              }, AUTO_RETRY_DELAY)
+              a.retryTimer = retryHandle
+            }
+            return false
+          } finally {
+            a.inflight = false
+            a.promise = null
+            setSaving(false)
+          }
+        })()
+        a.promise = run
+        return run
+      }
+      saveNoteRef.current = saveNote
+
+      // Flush any pending debounce/in-flight save before navigating away or
+      // changing the folder. Returns false when the pending work could not be
+      // saved (the error banner explains why and the caller must stay put).
+      async function flushPendingSave(options = {}) {
+        const a = autoRef.current
+        const rename = options.rename === true
+        cancelAutoTimers()
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          if (a.inflight && a.promise) {
+            const ok = await a.promise
+            if (!ok) return false
+            continue
+          }
+          const cur = latestRef.current || {}
+          const ed = cur.editor
+          if (!ed) return true
+          const clean = snapshotMatches(ed, cur.baseline)
+          if (clean && !(rename && titleDirtyRef.current)) return true
+          if (!String(ed.title || '').trim()) return true
+          const ok = await saveNote({ auto: true, rename })
+          if (!ok) return false
+        }
+        return true
+      }
+
+      // Explicit save (button / Ctrl+S): commit any half-typed tag, then flush.
+      async function requestSave() {
+        const cur = latestRef.current || {}
+        if (!cur.editor) return
+        if (cur.deleting || (cur.uploading || 0) > 0) return
+        if (cur.tagInput && cur.tagInput.trim()) {
+          const pieces = cur.tagInput.split(/[,，]/).map((part) => cleanTag(part)).filter(Boolean)
+          const known = (cur.overview && cur.overview.tags ? cur.overview.tags : []).map((item) => item.name)
+          let tags = cur.editor.tags
           for (const piece of pieces) tags = mergeTag(tags, piece, known)
-          if (tags !== editor.tags) setEditor({ ...editor, tags })
+          if (tags !== cur.editor.tags) {
+            const nextEditor = { ...cur.editor, tags }
+            latestRef.current = { ...cur, editor: nextEditor }
+            setEditor(nextEditor)
+          }
           setTagInput('')
         }
-        const title = editor.title.trim()
-        if (!title) {
+        const ed = (latestRef.current || {}).editor
+        if (!ed) return
+        if (!String(ed.title || '').trim()) {
           setEditorError({ message: t('titleRequired'), code: 'validation', field: 'title' })
           if (titleRef.current) titleRef.current.focus()
           return
         }
-        setEditorError(null)
-        setSaving(true)
-        try {
-          const payload = {
-            mode: editor.isNew ? 'create' : 'update',
-            id: editor.id,
-            title,
-            body: editor.body,
-            tags,
-          }
-          if (!editor.isNew && editor.revision !== null && editor.revision !== undefined) {
-            payload.expectedRevision = editor.revision
-          }
-          const result = await API.saveNote(payload)
-          const saved = { ...result.note, isNew: false }
-          setEditor(saved)
-          setBaseline(snapshotOf(saved))
-          setImageError(null)
-          setRefreshTick((tick) => tick + 1)
-          notify('success', t('saveSuccess'))
-          if (result.note.warning) {
-            setEditorError({ message: result.note.warning, code: 'warning', field: null })
-          }
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          setEditorError({
-            message,
-            code: error && error.code ? error.code : 'save-failed',
-            field: errorFieldFromMessage(message),
-          })
-        } finally {
-          setSaving(false)
-        }
+        const ok = await flushPendingSave({ rename: true })
+        if (ok) notify('success', t('saveSuccess'))
+      }
+
+      function commitTitleOnBlur() {
+        if (!titleDirtyRef.current) return
+        const cur = latestRef.current || {}
+        if (!cur.editor || cur.deleting || (cur.uploading || 0) > 0) return
+        if (!String(cur.editor.title || '').trim()) return
+        void flushPendingSave({ rename: true })
+      }
+
+      async function overwriteCurrent() {
+        const cur = latestRef.current || {}
+        if (!cur.editor) return
+        if (!window.confirm(t('overwriteConfirm'))) return
+        cancelAutoTimers()
+        await saveNote({ force: true, rename: true })
       }
 
       async function reloadCurrentNote() {
         if (!editor || editor.isNew || busy) return
         if (dirty && !window.confirm(t('reloadConfirm'))) return
+        cancelAutoTimers()
         const id = editor.id
         const seq = loadSeqRef.current + 1
         loadSeqRef.current = seq
@@ -1845,6 +2589,7 @@ window.__ModuleLoader__.load({
           const result = await API.getNote(id)
           if (loadSeqRef.current !== seq) return
           const note = { ...result.note, isNew: false }
+          titleDirtyRef.current = false
           setEditor(note)
           setBaseline(snapshotOf(note))
           setTagInput('')
@@ -1857,12 +2602,22 @@ window.__ModuleLoader__.load({
       }
 
       async function deleteCurrent() {
-        if (!editor || saving || deleting || uploading > 0) return
-        if (editor.isNew) {
-          if (dirty && !window.confirm(t('discardDraftConfirm'))) return
+        if (!editor || deleting || uploading > 0) return
+        cancelAutoTimers()
+        const a = autoRef.current
+        if (a.inflight && a.promise) {
+          try { await a.promise } catch { /* the banner explains a failed save */ }
+        }
+        const cur = latestRef.current || {}
+        const ed = cur.editor
+        if (!ed) return
+        if (ed.isNew) {
+          const dirtyNow = !snapshotMatches(ed, cur.baseline)
+          if (dirtyNow && !window.confirm(t('discardDraftConfirm'))) return
           setDeleting(true)
           try {
-            await API.discardDraft(editor.id)
+            await API.discardDraft(ed.id)
+            titleDirtyRef.current = false
             setEditor(null)
             setBaseline(null)
             setEditorError(null)
@@ -1878,7 +2633,8 @@ window.__ModuleLoader__.load({
         if (!window.confirm(t('deleteConfirm'))) return
         setDeleting(true)
         try {
-          const result = await API.deleteNote(editor.id)
+          const result = await API.deleteNote(ed.id)
+          titleDirtyRef.current = false
           setEditor(null)
           setBaseline(null)
           setEditorError(null)
@@ -1896,9 +2652,10 @@ window.__ModuleLoader__.load({
       }
 
       function onEditorKeyDown(event) {
+        if (event.defaultPrevented) return
         if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 's') {
           event.preventDefault()
-          void saveNote()
+          void requestSave()
         }
       }
 
@@ -1940,15 +2697,31 @@ window.__ModuleLoader__.load({
           setSettingsError(t('pathRequired'))
           return
         }
-        if (saving || deleting || uploading > 0 || editorLoading) {
+        if (deleting || uploading > 0 || editorLoading) {
           setSettingsError(t('busyPleaseWait'))
           return
         }
         const alreadyConfigured = !!(overview && overview.configured)
         const sameCandidate = alreadyConfigured && candidate === overview.vaultPath
-        if (!sameCandidate && dirty) {
-          setSettingsError(t('closeEditorBeforeVaultChange'))
-          return
+        if (!sameCandidate && latestRef.current && latestRef.current.editor) {
+          setSettingsSaving(true)
+          setSettingsError(null)
+          const flushed = await flushPendingSave()
+          if (!flushed) {
+            setSettingsSaving(false)
+            return
+          }
+          const now = latestRef.current || {}
+          if (now.editor && !snapshotMatches(now.editor, now.baseline)) {
+            setSettingsError(t('closeEditorBeforeVaultChange'))
+            setSettingsSaving(false)
+            return
+          }
+          if (now.deleting || (now.uploading || 0) > 0 || now.editorLoading) {
+            setSettingsError(t('busyPleaseWait'))
+            setSettingsSaving(false)
+            return
+          }
         }
         setSettingsSaving(true)
         setSettingsError(null)
@@ -1961,6 +2734,8 @@ window.__ModuleLoader__.load({
             setSettingsSaving(false)
             return
           }
+          cancelAutoTimers()
+          titleDirtyRef.current = false
           setEditor(null)
           setBaseline(null)
           setEditorError(null)
@@ -1995,12 +2770,13 @@ window.__ModuleLoader__.load({
       function switchViewMode(next) {
         if (!editor || next === viewMode) return
         if (next === 'preview') {
-          const textarea = bodyRef.current
-          if (textarea) {
+          const view = cmRef.current
+          if (view) {
+            const sel = view.state.selection.main
             markdownScrollRef.current = {
-              top: textarea.scrollTop,
-              start: textarea.selectionStart,
-              end: textarea.selectionEnd,
+              top: view.scrollDOM.scrollTop,
+              start: sel.from,
+              end: sel.to,
             }
           }
           setViewMode('preview')
@@ -2010,17 +2786,131 @@ window.__ModuleLoader__.load({
         if (preview) previewScrollRef.current = preview.scrollTop
         setViewMode('markdown')
         window.requestAnimationFrame(() => {
-          const textarea = bodyRef.current
-          if (!textarea) return
-          textarea.focus()
+          const view = cmRef.current
+          if (!view) return
           const saved = markdownScrollRef.current
-          try {
-            if (saved.start !== null) textarea.setSelectionRange(saved.start, saved.end)
-          } catch {
-            // Selection restoration is best-effort only.
-          }
-          textarea.scrollTop = saved.top
+          const length = view.state.doc.length
+          const anchor = saved.start !== null ? Math.max(0, Math.min(saved.start, length)) : length
+          const head = saved.end !== null ? Math.max(anchor, Math.min(saved.end, length)) : anchor
+          view.focus()
+          view.dispatch({ selection: { anchor, head } })
+          view.scrollDOM.scrollTop = saved.top
         })
+      }
+
+      function applyTextResult(view, result) {
+        if (!view || !result) return false
+        const oldText = view.state.doc.toString()
+        if (oldText !== result.text) {
+          view.dispatch({
+            changes: diffChange(oldText, result.text),
+            selection: { anchor: result.from, head: result.to },
+            scrollIntoView: true,
+            userEvent: 'input.format',
+          })
+        } else {
+          view.dispatch({ selection: { anchor: result.from, head: result.to }, scrollIntoView: true })
+        }
+        view.focus()
+        return true
+      }
+
+      function openLinkDialog() {
+        const view = cmRef.current
+        let label = ''
+        if (view) {
+          const selection = view.state.selection.main
+          if (selection.from !== selection.to) label = view.state.sliceDoc(selection.from, selection.to)
+        }
+        let url = ''
+        if (label && !/\s/.test(label)
+          && (/^(https?:\/\/|www\.)/i.test(label) || /^[\w.-]+\.[a-z]{2,}([/?#].*)?$/i.test(label))) {
+          url = label
+        }
+        previousFocusRef.current = document.activeElement
+        setLinkDialog({ label, url, error: null })
+      }
+
+      function submitLinkDialog(event) {
+        if (event && event.preventDefault) event.preventDefault()
+        const dialog = linkDialog
+        if (!dialog) return
+        const view = cmRef.current
+        if (!view) {
+          setLinkDialog(null)
+          return
+        }
+        const selection = view.state.selection.main
+        const result = insertLink(
+          view.state.doc.toString(), selection.from, selection.to, dialog.label, dialog.url,
+        )
+        if (!result) {
+          setLinkDialog({ ...dialog, error: t('linkUrlInvalid') })
+          return
+        }
+        previousFocusRef.current = null
+        applyTextResult(view, result)
+        setLinkDialog(null)
+      }
+
+      function runFormat(kind, viewArg) {
+        const view = viewArg || cmRef.current
+        if (!view) return false
+        if (uploading > 0 || deleting) return false
+        if (kind === 'image') {
+          if (fileInputRef.current) fileInputRef.current.click()
+          return true
+        }
+        if (kind === 'link') {
+          openLinkDialog()
+          return true
+        }
+        if (kind === 'search') {
+          openSearchPanel(view)
+          return true
+        }
+        if (kind === 'undo') {
+          view.focus()
+          undo(view)
+          return true
+        }
+        if (kind === 'redo') {
+          view.focus()
+          redo(view)
+          return true
+        }
+        const text = view.state.doc.toString()
+        const selection = view.state.selection.main
+        const from = selection.from
+        const to = selection.to
+        let result = null
+        if (kind === 'bold') result = toggleInline(text, from, to, '**')
+        else if (kind === 'italic') result = toggleInline(text, from, to, '*')
+        else if (kind === 'strike') result = toggleInline(text, from, to, '~~')
+        else if (kind === 'code') result = toggleInline(text, from, to, '`')
+        else if (kind === 'h1') result = toggleLinePrefix(text, from, to, 'heading1')
+        else if (kind === 'h2') result = toggleLinePrefix(text, from, to, 'heading2')
+        else if (kind === 'h3') result = toggleLinePrefix(text, from, to, 'heading3')
+        else if (kind === 'quote') result = toggleLinePrefix(text, from, to, 'quote')
+        else if (kind === 'ul') result = toggleLinePrefix(text, from, to, 'ul')
+        else if (kind === 'ol') result = toggleLinePrefix(text, from, to, 'ol')
+        else if (kind === 'task') result = toggleLinePrefix(text, from, to, 'task')
+        else if (kind === 'codeblock') {
+          if (from === to) {
+            const snippet = '```\n\n```'
+            const block = insertMarkdownBlock(text, from, to, snippet)
+            const caret = block.caret - snippet.length + 4
+            result = { text: block.body, from: caret, to: caret }
+          } else {
+            result = toggleCodeBlock(text, from, to)
+          }
+        } else if (kind === 'hr') {
+          const block = insertMarkdownBlock(text, from, to, '---')
+          result = { text: block.body, from: block.caret, to: block.caret }
+        } else {
+          return false
+        }
+        return applyTextResult(view, result)
       }
 
       function onPreviewClick(event) {
@@ -2034,13 +2924,69 @@ window.__ModuleLoader__.load({
       }
 
       const showEditor = !!(editor || editorLoading)
+      const singlePane = containerWidth > 0 && containerWidth < SINGLE_PANE_WIDTH
+      const sideHidden = showEditor && !singlePane && sideCollapsed
+      const isFullscreen = !!(tabInfo && tabInfo.sidebar && tabInfo.sidebar.fullscreen)
+      const rawSideWidth = toSideWidth(sideWidth)
+      const boundedSideWidth = containerWidth > 0
+        ? Math.max(SIDE_MIN_WIDTH, Math.min(rawSideWidth, Math.round(containerWidth * 0.5)))
+        : rawSideWidth
       const rootClass = `dn-root${showEditor ? ' dn-has-editor' : ''}`
+        + `${singlePane ? ' dn-single-pane' : ''}`
+        + `${sideHidden ? ' dn-side-collapsed' : ''}`
+        + `${isFullscreen ? ' dn-fullscreen' : ''}`
       const isFiltered = !!activeTag || queryDebounced.length > 0
       const previewHtml = editor && viewMode === 'preview' && editor.body.trim()
         ? renderMarkdown(editor.body, editor.id, t('imageAltDefault'))
         : ''
-      const statusText = editor ? (dirty ? t('unsaved') : (editor.isNew ? t('newNoteDraft') : t('saved'))) : ''
-      const overlayOpen = settingsOpen || !!previewImage
+      let statusText = ''
+      let statusClass = 'dn-status-saved'
+      if (editor) {
+        if (saving) {
+          statusText = t('saving')
+          statusClass = 'dn-status-saving'
+        } else if (dirty) {
+          statusText = editor.isNew && !String(editor.title || '').trim() ? t('localDraft') : t('unsaved')
+          statusClass = 'dn-status-dirty'
+        } else if (editor.isNew) {
+          statusText = t('newNoteDraft')
+          statusClass = 'dn-status-saving'
+        } else {
+          statusText = tr(t, 'savedAt', { time: formatClock(editor.updated) })
+        }
+      }
+      const overlayOpen = settingsOpen || !!previewImage || !!linkDialog
+
+      function resizeSideBy(delta) {
+        setSideWidth((current) => toSideWidth(boundedSideWidth + delta))
+      }
+
+      const formatBar = h('div', { className: 'dn-format-bar', role: 'toolbar', 'aria-label': t('formatTools') },
+        h('div', { className: 'dn-fmt-group' },
+          h(FormatButton, { kind: 'undo', glyph: '↶', label: t('fmtUndo'), shortcut: 'Ctrl+Z', onFormat: runFormat }),
+          h(FormatButton, { kind: 'redo', glyph: '↷', label: t('fmtRedo'), shortcut: 'Ctrl+Y', onFormat: runFormat }),
+          h(FormatButton, { kind: 'search', glyph: '⌕', label: t('fmtSearch'), shortcut: 'Ctrl+F', className: 'dn-fmt-optional', onFormat: runFormat })),
+        h('span', { className: 'dn-fmt-sep' }),
+        h('div', { className: 'dn-fmt-group' },
+          h(FormatButton, { kind: 'h1', glyph: 'H1', label: t('fmtH1'), onFormat: runFormat }),
+          h(FormatButton, { kind: 'h2', glyph: 'H2', label: t('fmtH2'), onFormat: runFormat }),
+          h(FormatButton, { kind: 'h3', glyph: 'H3', label: t('fmtH3'), className: 'dn-fmt-optional', onFormat: runFormat }),
+          h(FormatButton, { kind: 'bold', glyph: 'B', label: t('fmtBold'), shortcut: 'Ctrl+B', className: 'dn-fmt-strong', onFormat: runFormat }),
+          h(FormatButton, { kind: 'italic', glyph: 'I', label: t('fmtItalic'), shortcut: 'Ctrl+I', className: 'dn-fmt-em', onFormat: runFormat }),
+          h(FormatButton, { kind: 'strike', glyph: 'S', label: t('fmtStrike'), shortcut: 'Ctrl+Shift+X', className: 'dn-fmt-strike dn-fmt-optional', onFormat: runFormat }),
+          h(FormatButton, { kind: 'code', glyph: '`', label: t('fmtCode'), shortcut: 'Ctrl+E', className: 'dn-fmt-mono', onFormat: runFormat })),
+        h('span', { className: 'dn-fmt-sep' }),
+        h('div', { className: 'dn-fmt-group' },
+          h(FormatButton, { kind: 'quote', glyph: '❝', label: t('fmtQuote'), onFormat: runFormat }),
+          h(FormatButton, { kind: 'ul', glyph: '•', label: t('fmtUl'), shortcut: 'Ctrl+Shift+8', onFormat: runFormat }),
+          h(FormatButton, { kind: 'ol', glyph: '1.', label: t('fmtOl'), shortcut: 'Ctrl+Shift+7', onFormat: runFormat }),
+          h(FormatButton, { kind: 'task', glyph: '☑', label: t('fmtTask'), shortcut: 'Ctrl+Shift+9', className: 'dn-fmt-optional', onFormat: runFormat })),
+        h('span', { className: 'dn-fmt-sep' }),
+        h('div', { className: 'dn-fmt-group' },
+          h(FormatButton, { kind: 'codeblock', glyph: '</>', label: t('fmtCodeBlock'), className: 'dn-fmt-mono dn-fmt-optional', onFormat: runFormat }),
+          h(FormatButton, { kind: 'link', glyph: '↗', label: t('fmtLink'), shortcut: 'Ctrl+K', onFormat: runFormat }),
+          h(FormatButton, { kind: 'image', glyph: null, label: t('fmtImage'), vector: h(Icon, { name: 'image', size: 14 }), onFormat: runFormat }),
+          h(FormatButton, { kind: 'hr', glyph: '—', label: t('fmtHr'), className: 'dn-fmt-optional', onFormat: runFormat })))
 
       let content = null
 
@@ -2091,11 +3037,24 @@ window.__ModuleLoader__.load({
         const tags = overview.tags || []
         const notes = overview.notes || []
         content = h('div', { className: 'dn-main' },
-          h('aside', { className: 'dn-side' },
+          h('aside', {
+            className: 'dn-side',
+            style: singlePane ? undefined : { width: `${boundedSideWidth}px` },
+          },
             h('div', { className: 'dn-side-head' },
               h('div', { className: 'dn-side-title-row' },
                 h('h2', { className: 'dn-side-title' }, t('allNotes')),
-                h('span', { className: 'dn-count' }, tr(t, 'noteCount', { count: overview.total ?? 0 }))),
+                h('div', { className: 'dn-side-title-right' },
+                  h('span', { className: 'dn-count' }, tr(t, 'noteCount', { count: overview.total ?? 0 })),
+                  showEditor && !singlePane
+                    ? h('button', {
+                      type: 'button',
+                      className: 'dn-icon-btn dn-side-collapse',
+                      onClick: () => setSideCollapsed(true),
+                      title: t('listToggleHide'),
+                      'aria-label': t('listToggleHide'),
+                    }, h(Icon, { name: 'sidebar', size: 15 }))
+                    : null)),
               h('input', {
                 className: 'dn-search-input',
                 type: 'search',
@@ -2168,6 +3127,51 @@ window.__ModuleLoader__.load({
                 h('summary', null, tr(t, 'warnings', { count: overview.warnings.length })),
                 h('ul', null, overview.warnings.map((warning, index) => h('li', { key: index }, warning))))
               : null),
+          singlePane || sideHidden ? null : h('div', {
+            className: 'dn-resizer',
+            role: 'separator',
+            tabIndex: 0,
+            'aria-orientation': 'vertical',
+            'aria-label': t('listSeparator'),
+            'aria-valuemin': SIDE_MIN_WIDTH,
+            'aria-valuemax': Math.max(SIDE_MIN_WIDTH, Math.min(SIDE_MAX_WIDTH,
+              containerWidth > 0 ? Math.round(containerWidth * 0.5) : SIDE_MAX_WIDTH)),
+            'aria-valuenow': boundedSideWidth,
+            title: t('listSeparatorHint'),
+            onPointerDown: (event) => {
+              if (event.button !== undefined && event.button !== 0) return
+              event.preventDefault()
+              sideDragRef.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: boundedSideWidth }
+              try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* noop */ }
+              event.currentTarget.classList.add('dn-resizing')
+            },
+            onPointerMove: (event) => {
+              const drag = sideDragRef.current
+              if (!drag || drag.pointerId !== event.pointerId) return
+              setSideWidth(toSideWidth(drag.startWidth + (event.clientX - drag.startX)))
+            },
+            onPointerUp: (event) => {
+              const drag = sideDragRef.current
+              if (!drag) return
+              sideDragRef.current = null
+              event.currentTarget.classList.remove('dn-resizing')
+              try { event.currentTarget.releasePointerCapture(drag.pointerId) } catch { /* noop */ }
+            },
+            onPointerCancel: (event) => {
+              sideDragRef.current = null
+              event.currentTarget.classList.remove('dn-resizing')
+            },
+            onDoubleClick: () => setSideWidth(SIDE_DEFAULT_WIDTH),
+            onKeyDown: (event) => {
+              if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                event.preventDefault()
+                resizeSideBy(event.key === 'ArrowRight' ? 16 : -16)
+              } else if (event.key === 'Home') {
+                event.preventDefault()
+                setSideWidth(SIDE_DEFAULT_WIDTH)
+              }
+            },
+          }),
           h('section', { className: 'dn-editor-area' },
             editorLoading
               ? h('div', { className: 'dn-center' },
@@ -2231,7 +3235,7 @@ window.__ModuleLoader__.load({
                   h('button', {
                     type: 'button',
                     className: 'dn-btn dn-btn-primary',
-                    onClick: () => { void saveNote() },
+                    onClick: () => { void requestSave() },
                     disabled: busy,
                     title: t('saveShortcut'),
                     'aria-keyshortcuts': 'Control+S Meta+S',
@@ -2241,23 +3245,32 @@ window.__ModuleLoader__.load({
                   className: 'dn-title',
                   type: 'text',
                   value: editor.title,
-                  onChange: (event) => patchEditor({ title: event.target.value }),
+                  onChange: (event) => {
+                    titleDirtyRef.current = true
+                    patchEditor({ title: event.target.value })
+                  },
+                  onBlur: commitTitleOnBlur,
                   placeholder: t('titlePlaceholder'),
                   maxLength: 200,
                   'aria-label': t('titlePlaceholder'),
-                  readOnly: saving || uploading > 0,
+                  readOnly: uploading > 0,
                   spellCheck: false,
                   autoComplete: 'off',
                   disabled: deleting,
                 }),
                 h('div', { className: 'dn-meta' },
-                  h('span', { className: dirty ? 'dn-status-dirty' : 'dn-status-saved' }, statusText),
+                  h('span', { className: statusClass, role: 'status' }, statusText),
                   editor.updated ? h('span', null, tr(t, 'updatedAt', { time: formatStamp(editor.updated) })) : null,
                   editor.filename ? h('span', { className: 'dn-filename', title: editor.filename }, tr(t, 'filenameLabel', { name: editor.filename })) : null),
                 editorError ? h('div', { className: 'dn-banner dn-banner-error', role: 'alert' },
                   h('span', { className: 'dn-grow' }, editorError.message),
                   editorError.code === 'conflict'
-                    ? h('button', { type: 'button', className: 'dn-btn', onClick: () => { void reloadCurrentNote() }, disabled: busy }, t('reload'))
+                    ? h(React.Fragment, null,
+                      h('button', { type: 'button', className: 'dn-btn', onClick: () => { void reloadCurrentNote() }, disabled: busy }, t('reload')),
+                      h('button', { type: 'button', className: 'dn-btn dn-btn-danger', onClick: () => { void overwriteCurrent() }, disabled: busy }, t('overwrite')))
+                    : null,
+                  editorError.retryable
+                    ? h('button', { type: 'button', className: 'dn-btn', onClick: () => { void requestSave() }, disabled: busy }, t('retrySave'))
                     : null) : null,
                 h('div', { className: 'dn-tag-row' },
                   h('span', { className: 'dn-tag-label' }, t('tags')),
@@ -2269,7 +3282,7 @@ window.__ModuleLoader__.load({
                       onClick: () => removeTag(tag),
                       title: tr(t, 'removeTag', { tag }),
                       'aria-label': tr(t, 'removeTag', { tag }),
-                      disabled: saving || uploading > 0 || deleting,
+                      disabled: uploading > 0 || deleting,
                     }, '×'))),
                   h('span', { className: 'dn-tag-input-wrap' },
                     h('input', {
@@ -2284,11 +3297,12 @@ window.__ModuleLoader__.load({
                       list: 'dn-tag-suggestions',
                       autoComplete: 'off',
                       spellCheck: false,
-                      disabled: saving || uploading > 0 || deleting,
+                      disabled: uploading > 0 || deleting,
                     })),
                   h('datalist', { id: 'dn-tag-suggestions' },
                     (overview.tags || []).map((tag) => h('option', { key: tag.name, value: tag.name })))),
                 imageError ? h('div', { className: 'dn-banner dn-banner-error', role: 'alert' }, imageError) : null,
+                viewMode === 'markdown' ? formatBar : null,
                 viewMode === 'preview'
                   ? h('div', {
                     ref: previewRef,
@@ -2310,18 +3324,18 @@ window.__ModuleLoader__.load({
                         className: 'dn-btn dn-btn-primary',
                         onClick: () => switchViewMode('markdown'),
                       }, t('startEditing'))))
-                  : h('textarea', {
-                    ref: bodyRef,
-                    className: 'dn-body',
+                  : h(MarkdownEditor, {
+                    cmRef,
+                    noteId: editor.id,
                     value: editor.body,
-                    onChange: (event) => patchEditor({ body: event.target.value }),
+                    readOnly: deleting || uploading > 0,
+                    placeholderText: t('bodyPlaceholder'),
+                    ariaLabel: t('bodyPlaceholder'),
+                    onChange: (nextBody) => patchEditor({ body: nextBody }),
                     onPaste: onBodyPaste,
-                    placeholder: t('bodyPlaceholder'),
-                    'aria-label': t('bodyPlaceholder'),
-                    readOnly: saving || uploading > 0,
-                    disabled: deleting,
-                    spellCheck: false,
-                    wrap: 'soft',
+                    onFormat: runFormat,
+                    onDragOver,
+                    onDrop,
                   }))
                 : h('div', { className: 'dn-center dn-empty-editor' },
                   h('div', { className: 'dn-onboarding-icon' }, h(NavIcon, { size: 26 })),
@@ -2335,7 +3349,26 @@ window.__ModuleLoader__.load({
         h('div', { ref: rootRef, className: rootClass, 'data-dsh-notes': 'workbench' },
           overview && overview.configured
             ? h('header', { ref: headerRef, className: 'dn-topbar', inert: overlayOpen ? true : undefined },
+              h('div', { className: 'dn-topbar-left' },
+                showEditor && !singlePane
+                  ? h('button', {
+                    type: 'button',
+                    className: 'dn-icon-btn',
+                    onClick: () => setSideCollapsed((value) => !value),
+                    title: sideCollapsed ? t('listToggleShow') : t('listToggleHide'),
+                    'aria-label': sideCollapsed ? t('listToggleShow') : t('listToggleHide'),
+                    'aria-pressed': !sideCollapsed,
+                  }, h(Icon, { name: 'sidebar', size: 16 }))
+                  : null),
               h('div', { className: 'dn-topbar-spacer' }),
+              h('button', {
+                type: 'button',
+                className: 'dn-icon-btn',
+                onClick: () => { if (typeof setFullscreen === 'function') setFullscreen(!isFullscreen) },
+                title: isFullscreen ? t('fullscreenExit') : t('fullscreenEnter'),
+                'aria-label': isFullscreen ? t('fullscreenExit') : t('fullscreenEnter'),
+                'aria-pressed': isFullscreen,
+              }, h(Icon, { name: isFullscreen ? 'minimize' : 'maximize', size: 16 })),
               h('button', {
                 type: 'button',
                 className: 'dn-icon-btn',
@@ -2395,6 +3428,45 @@ window.__ModuleLoader__.load({
               h('span', null, previewImage.alt || t('imageAltDefault')),
               h('button', { type: 'button', className: 'dn-btn dn-btn-ghost', onClick: () => setPreviewImage(null), 'aria-label': t('close') }, '×')),
             h('img', { src: previewImage.src, alt: previewImage.alt || t('imageAltDefault') })))
+          : null,
+        linkDialog
+          ? h('div', {
+            className: 'dn-modal-backdrop',
+            onClick: (event) => { if (event.target === event.currentTarget) setLinkDialog(null) },
+          }, h('div', { ref: dialogRef, className: 'dn-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('linkDialogTitle') },
+            h('div', { className: 'dn-modal-head' },
+              h('h2', null, t('linkDialogTitle')),
+              h('button', { type: 'button', className: 'dn-btn dn-btn-ghost', onClick: () => setLinkDialog(null), 'aria-label': t('close') }, '×')),
+            h('form', { className: 'dn-form', onSubmit: submitLinkDialog },
+              h('label', { className: 'dn-label', htmlFor: 'dn-link-label' }, t('linkLabel')),
+              h('input', {
+                id: 'dn-link-label',
+                className: 'dn-input',
+                type: 'text',
+                value: linkDialog.label,
+                onChange: (event) => setLinkDialog((current) => (current ? { ...current, label: event.target.value, error: null } : current)),
+                placeholder: t('linkLabelPlaceholder'),
+                autoComplete: 'off',
+                spellCheck: false,
+              }),
+              h('label', { className: 'dn-label', htmlFor: 'dn-link-url' }, t('linkUrl')),
+              h('input', {
+                id: 'dn-link-url',
+                className: 'dn-input',
+                type: 'text',
+                value: linkDialog.url,
+                onChange: (event) => setLinkDialog((current) => (current ? { ...current, url: event.target.value, error: null } : current)),
+                placeholder: t('linkUrlPlaceholder'),
+                autoComplete: 'off',
+                spellCheck: false,
+                'data-dn-autofocus': '',
+              }),
+              linkDialog.error
+                ? h('div', { className: 'dn-banner dn-banner-error', role: 'alert' }, linkDialog.error)
+                : null,
+              h('div', { className: 'dn-modal-actions' },
+                h('button', { type: 'button', className: 'dn-btn dn-btn-ghost', onClick: () => setLinkDialog(null) }, t('cancel')),
+                h('button', { type: 'submit', className: 'dn-btn dn-btn-primary' }, t('linkInsert'))))))
           : null)
     }
 
@@ -2439,7 +3511,21 @@ window.__ModuleLoader__.load({
         name: 'sidebar.right.pane.tab',
         key: TAB_ID,
         locale: NS,
-        inject: () => ({ pickDirectory }),
+        inject: () => ({
+          pickDirectory,
+          setFullscreen: (next) => {
+            try {
+              if (next) ctx.sidebarRight.enterFullscreen()
+              else ctx.sidebarRight.exitFullscreen()
+            } catch (error) {
+              try {
+                ctx.logger.warn(`[dsh-notes] 无法切换全屏：${error instanceof Error ? error.message : String(error)}`)
+              } catch {
+                // Best-effort only.
+              }
+            }
+          },
+        }),
       }, NotesWorkbench))
 
       function openNotes() {
