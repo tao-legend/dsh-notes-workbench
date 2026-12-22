@@ -8,9 +8,20 @@ import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-mar
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags as highlightTags } from '@lezer/highlight'
+import TurndownService from 'turndown'
+import { gfm } from 'turndown-plugin-gfm'
+import markdownItMark from 'markdown-it-mark'
 import {
   diffChange, insertLink, toggleCodeBlock, toggleInline, toggleLinePrefix,
 } from './markdown-commands.js'
+import {
+  DEFAULT_APPEARANCE, APPEARANCE_BACKGROUNDS, normalizeAppearance, appearanceCssVars,
+} from '../lib/appearance.js'
+import { normalizeAnnotations } from '../lib/annotations.js'
+import {
+  highlightSegments, parseOutline, annotationSvgInner, annotatedImageHtml,
+  draftShapeToFinal, drawAnnotationsOnCanvas, replaceImageTarget, escapeXml,
+} from './notes-ui-utils.js'
 
 window.__ModuleLoader__.load({
   id: 'dsh-notes-workbench',
@@ -65,8 +76,8 @@ window.__ModuleLoader__.load({
       saveShortcut: 'Ctrl/Cmd+S 保存',
       delete: '删除',
       deleting: '删除中…',
-      deleteConfirm: '确定删除这篇笔记吗？Markdown 文件和它的图片附件都会被删除。',
-      deleteSuccess: '笔记已删除',
+      deleteConfirm: '确定删除这篇笔记吗？它和它的图片附件会移到回收站，可以在那里恢复或彻底删除。',
+      deleteSuccess: '笔记已移入回收站',
       discardDraft: '丢弃草稿',
       discardDraftConfirm: '确定丢弃这篇草稿吗？为它上传但尚未保存的图片也会被清理。',
       discardConfirm: '当前笔记有未保存的修改，确定要放弃吗？',
@@ -169,6 +180,100 @@ window.__ModuleLoader__.load({
       overwrite: '用我的版本覆盖',
       overwriteConfirm: '磁盘上的笔记已被外部修改。确定用当前编辑器里的内容覆盖它吗？外部修改将丢失。',
       retrySave: '重试保存',
+      sortLabel: '排序方式',
+      sortUpdated: '最近更新',
+      sortCreated: '最近创建',
+      sortTitle: '按标题',
+      sortRecent: '最近打开',
+      pinNote: '置顶这篇笔记',
+      unpinNote: '取消置顶',
+      pinnedBadge: '已置顶',
+      foreignSection: '普通 Markdown · 未接管',
+      foreignBadge: '未接管',
+      foreignCount: '{count} 个文件',
+      foreignReadonlyHint: '只读预览。工作台不会改动这个文件，除非你明确选择就地接管。',
+      importCopy: '复制导入',
+      importAdopt: '就地接管',
+      importCopyConfirm: '复制为新的工作台笔记？原文件不会被修改。',
+      importAdoptConfirm: '将给原文件加上工作台 front matter，并在 .dsh-notes/backups 留下备份。继续吗？',
+      importSuccess: '已导入：{title}',
+      adoptSuccess: '已就地接管；原文件已备份到 {backup}',
+      closeForeign: '关闭预览',
+      foreignFileLabel: '文件：{name}',
+      foreignEmpty: '（空文件）',
+      trash: '回收站',
+      trashTitle: '回收站',
+      trashEmpty: '回收站是空的',
+      trashRestore: '恢复',
+      trashPurge: '彻底删除',
+      trashRestoreSuccess: '已恢复笔记',
+      trashPurgeConfirm: '彻底删除这条回收站条目？此操作无法撤销。',
+      trashPurgeSuccess: '已彻底删除',
+      trashDeletedAt: '删除于 {time}',
+      fmtSymbols: '插入符号',
+      symbolDialogTitle: '插入符号',
+      symbolRecent: '最近使用',
+      symbolGroupPunctuation: '标点',
+      symbolGroupMath: '数学',
+      symbolGroupArrows: '箭头',
+      symbolGroupNumbers: '序号',
+      symbolGroupCurrency: '货币',
+      symbolGroupLatin: '拉丁 / 音标',
+      symbolGroupMisc: '符号',
+      symbolHint: '点击插入到光标处；可连续插入，按 Esc 关闭。',
+      modeSplit: '分屏',
+      splitUnavailable: '容器太窄，无法分屏（至少需要 640px）',
+      excerptAdd: '存到笔记',
+      excerptAddHint: '把选中的内容摘录到笔记工作台',
+      excerptSourceLine: '摘录自会话「{title}」',
+      excerptFromSession: '来源会话',
+      backToSource: '回到来源会话',
+      backToSourceTitle: '打开来源会话：{title}',
+      excerptDefaultTitle: '会话摘录',
+      sourceUnavailable: '无法打开来源会话',
+      appearanceSettings: '外观设置',
+      appearanceTitle: '外观设置',
+      appearanceHint: '外观只影响显示，不会写入 Markdown 文件。',
+      appearanceBackground: '页面背景',
+      appearanceBgDefault: '跟随 DSH 主题',
+      appearanceBgPaper: '纸张',
+      appearanceBgMint: '薄荷',
+      appearanceBgSky: '天蓝',
+      appearanceBgLavender: '淡紫',
+      appearanceBgDark: '深色',
+      appearanceCustomColor: '自定义颜色',
+      appearanceFontSize: '正文字号',
+      appearanceEditorFontSize: '编辑区字号',
+      appearanceLineHeight: '行高',
+      appearanceContentWidth: '正文最大宽度',
+      appearanceHighlight: '启用 ==文字== 高亮语法',
+      appearanceReset: '恢复默认',
+      annotationButton: '标注图片',
+      annotationTitle: '标注图片',
+      annotationToolRect: '矩形',
+      annotationToolEllipse: '椭圆',
+      annotationToolArrow: '箭头',
+      annotationToolText: '文字',
+      annotationColor: '颜色',
+      annotationStroke: '线宽',
+      annotationUndo: '撤销上一笔',
+      annotationClear: '清空标注',
+      annotationSave: '保存标注',
+      annotationBake: '烘焙成新图',
+      annotationBakeHint: '把标注画进一张新的 PNG 并替换正文里的图片引用',
+      annotationTextPrompt: '输入标注文字：',
+      annotationSaved: '标注已保存',
+      annotationBaked: '已生成带标注的新图片',
+      annotationDiscardConfirm: '还有未保存的标注，确定放弃吗？',
+      annotationBaking: '生成中…',
+      annotationEmpty: '还没有标注。选择工具后在图片上拖动或点击。',
+      annotationHint: '在图片上拖动绘制；文字工具点击后输入。',
+      outline: '大纲',
+      outlineShow: '显示大纲',
+      outlineHide: '隐藏大纲',
+      outlineEmpty: '这篇笔记没有标题',
+      outlineNav: '标题大纲',
+      outlineUnavailable: '窗口较窄时不显示大纲',
     }
 
     const en = {
@@ -211,8 +316,8 @@ window.__ModuleLoader__.load({
       saveShortcut: 'Ctrl/Cmd+S to save',
       delete: 'Delete',
       deleting: 'Deleting…',
-      deleteConfirm: 'Delete this note? Its Markdown file and image attachments will be removed.',
-      deleteSuccess: 'Note deleted',
+      deleteConfirm: 'Move this note and its image attachments to the trash? You can restore them from there or delete them permanently.',
+      deleteSuccess: 'Note moved to trash',
       discardDraft: 'Discard draft',
       discardDraftConfirm: 'Discard this draft? Images uploaded for it but not saved will also be removed.',
       discardConfirm: 'This note has unsaved changes. Discard them?',
@@ -315,6 +420,100 @@ window.__ModuleLoader__.load({
       overwrite: 'Overwrite with mine',
       overwriteConfirm: 'This note was changed outside the editor. Overwrite the file on disk with the current editor content? The external changes will be lost.',
       retrySave: 'Retry save',
+      sortLabel: 'Sort notes',
+      sortUpdated: 'Recently updated',
+      sortCreated: 'Recently created',
+      sortTitle: 'By title',
+      sortRecent: 'Recently opened',
+      pinNote: 'Pin this note',
+      unpinNote: 'Unpin this note',
+      pinnedBadge: 'Pinned',
+      foreignSection: 'Plain Markdown · not managed',
+      foreignBadge: 'Not managed',
+      foreignCount: '{count} files',
+      foreignReadonlyHint: 'Read-only preview. The workbench will not modify this file unless you explicitly adopt it in place.',
+      importCopy: 'Import a copy',
+      importAdopt: 'Adopt in place',
+      importCopyConfirm: 'Create a new managed note as a copy? The original file is left untouched.',
+      importAdoptConfirm: 'Add the workbench front matter to the original file and keep a backup under .dsh-notes/backups. Continue?',
+      importSuccess: 'Imported: {title}',
+      adoptSuccess: 'Adopted in place; original backed up to {backup}',
+      closeForeign: 'Close preview',
+      foreignFileLabel: 'File: {name}',
+      foreignEmpty: '(empty file)',
+      trash: 'Trash',
+      trashTitle: 'Trash',
+      trashEmpty: 'Trash is empty',
+      trashRestore: 'Restore',
+      trashPurge: 'Delete forever',
+      trashRestoreSuccess: 'Note restored',
+      trashPurgeConfirm: 'Permanently delete this trash entry? This cannot be undone.',
+      trashPurgeSuccess: 'Deleted permanently',
+      trashDeletedAt: 'Deleted {time}',
+      fmtSymbols: 'Insert symbol',
+      symbolDialogTitle: 'Insert symbol',
+      symbolRecent: 'Recently used',
+      symbolGroupPunctuation: 'Punctuation',
+      symbolGroupMath: 'Math',
+      symbolGroupArrows: 'Arrows',
+      symbolGroupNumbers: 'Numbers',
+      symbolGroupCurrency: 'Currency',
+      symbolGroupLatin: 'Latin / phonetic',
+      symbolGroupMisc: 'Symbols',
+      symbolHint: 'Click a symbol to insert it at the caret; insert several, Esc closes.',
+      modeSplit: 'Split',
+      splitUnavailable: 'The container is too narrow to split (needs at least 640px)',
+      excerptAdd: 'Save to notes',
+      excerptAddHint: 'Save the selected text to the notes workbench',
+      excerptSourceLine: 'Excerpt from conversation “{title}”',
+      excerptFromSession: 'Source conversation',
+      backToSource: 'Back to source conversation',
+      backToSourceTitle: 'Open the source conversation: {title}',
+      excerptDefaultTitle: 'Conversation excerpt',
+      sourceUnavailable: 'Could not open the source conversation',
+      appearanceSettings: 'Appearance settings',
+      appearanceTitle: 'Appearance settings',
+      appearanceHint: 'Appearance only affects the display; it is never written into Markdown files.',
+      appearanceBackground: 'Page background',
+      appearanceBgDefault: 'Follow DSH theme',
+      appearanceBgPaper: 'Paper',
+      appearanceBgMint: 'Mint',
+      appearanceBgSky: 'Sky',
+      appearanceBgLavender: 'Lavender',
+      appearanceBgDark: 'Dark',
+      appearanceCustomColor: 'Custom color',
+      appearanceFontSize: 'Body font size',
+      appearanceEditorFontSize: 'Editor font size',
+      appearanceLineHeight: 'Line height',
+      appearanceContentWidth: 'Max content width',
+      appearanceHighlight: 'Enable ==text== highlight syntax',
+      appearanceReset: 'Reset to defaults',
+      annotationButton: 'Annotate image',
+      annotationTitle: 'Annotate image',
+      annotationToolRect: 'Rectangle',
+      annotationToolEllipse: 'Ellipse',
+      annotationToolArrow: 'Arrow',
+      annotationToolText: 'Text',
+      annotationColor: 'Color',
+      annotationStroke: 'Stroke width',
+      annotationUndo: 'Undo last shape',
+      annotationClear: 'Clear annotations',
+      annotationSave: 'Save annotations',
+      annotationBake: 'Bake into new image',
+      annotationBakeHint: 'Render the annotations into a new PNG and replace the image reference in the note',
+      annotationTextPrompt: 'Annotation text:',
+      annotationSaved: 'Annotations saved',
+      annotationBaked: 'Annotated image created',
+      annotationDiscardConfirm: 'There are unsaved annotations. Discard them?',
+      annotationBaking: 'Rendering…',
+      annotationEmpty: 'No annotations yet. Pick a tool, then drag or click on the image.',
+      annotationHint: 'Drag on the image to draw; click with the text tool to type.',
+      outline: 'Outline',
+      outlineShow: 'Show outline',
+      outlineHide: 'Hide outline',
+      outlineEmpty: 'No headings in this note',
+      outlineNav: 'Heading outline',
+      outlineUnavailable: 'The outline is hidden in narrow containers',
     }
 
     const CSS = `
@@ -591,7 +790,7 @@ window.__ModuleLoader__.load({
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
-  max-width: 1080px;
+  max-width: var(--dn-content-width, 1080px);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -756,8 +955,8 @@ window.__ModuleLoader__.load({
   background: transparent;
   color: var(--dn-text);
   font-family: ui-monospace, "Cascadia Mono", SFMono-Regular, Consolas, "Microsoft YaHei", monospace;
-  font-size: 13px;
-  line-height: 1.7;
+  font-size: var(--dn-editor-font-size, 13px);
+  line-height: var(--dn-line-height, 1.75);
   outline: none;
   overflow: auto;
   white-space: pre-wrap;
@@ -1051,8 +1250,8 @@ window.__ModuleLoader__.load({
 }
 .dn-markdown-body {
   color: var(--dn-text);
-  font-size: 14px;
-  line-height: 1.75;
+  font-size: var(--dn-preview-font-size, 14px);
+  line-height: var(--dn-line-height, 1.75);
   overflow-wrap: anywhere;
 }
 .dn-markdown-body > :first-child { margin-top: 0; }
@@ -1157,8 +1356,242 @@ window.__ModuleLoader__.load({
 .dn-root.dn-single-pane .dn-resizer { display: none; }
 .dn-root.dn-side-collapsed .dn-side { display: none; }
 .dn-root.dn-side-collapsed .dn-resizer { display: none; }
-.dn-root.dn-fullscreen .dn-editor-inner { max-width: 1120px; }
+.dn-root.dn-fullscreen .dn-editor-inner { max-width: var(--dn-content-width, 1080px); }
 .dn-root.dn-fullscreen .dn-side { background: var(--dn-bg); }
+.dn-note-title mark, .dn-note-excerpt mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--dn-warn) 32%, transparent);
+  color: inherit;
+}
+.dn-markdown-body mark {
+  padding: 0 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--dn-warn) 32%, transparent);
+  color: inherit;
+}
+.dn-sort-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dn-sort-label { color: var(--dn-muted); font-size: 11px; white-space: nowrap; }
+.dn-sort-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--dn-border);
+  border-radius: 7px;
+  background: var(--dn-bg);
+  color: var(--dn-text);
+  font: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+.dn-sort-select:focus { border-color: var(--dn-accent); }
+.dn-note-pin { color: var(--dn-accent); font-size: 11px; }
+.dn-foreign-section { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--dn-border); }
+.dn-foreign-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 3px;
+  color: var(--dn-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.dn-foreign-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dn-text);
+  text-align: left;
+  cursor: pointer;
+}
+.dn-foreign-item:hover:not(:disabled) { background: color-mix(in srgb, var(--dn-text) 5%, transparent); }
+.dn-foreign-item.dn-selected {
+  border-color: color-mix(in srgb, var(--dn-accent) 28%, transparent);
+  background: color-mix(in srgb, var(--dn-accent) 8%, transparent);
+}
+.dn-foreign-item:disabled { cursor: default; opacity: 0.6; }
+.dn-foreign-badge {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px dashed var(--dn-border-strong);
+  border-radius: 999px;
+  color: var(--dn-muted);
+  font-size: 10.5px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.dn-foreign-view { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 14px 24px 0; overflow: hidden; }
+.dn-foreign-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dn-foreign-title { margin: 0; font-size: 18px; font-weight: 650; min-width: 0; overflow-wrap: anywhere; }
+.dn-foreign-meta { color: var(--dn-muted); font-size: 11px; overflow-wrap: anywhere; }
+.dn-foreign-hint {
+  padding: 6px 9px;
+  border: 1px dashed var(--dn-border);
+  border-radius: 8px;
+  color: var(--dn-muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+.dn-foreign-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dn-foreign-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 2px 18px; }
+.dn-trash-list { display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow: auto; margin-top: 12px; }
+.dn-trash-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--dn-border);
+  border-radius: 8px;
+  background: var(--dn-surface);
+}
+.dn-trash-main { flex: 1 1 auto; min-width: 0; }
+.dn-trash-title { font-weight: 600; overflow-wrap: anywhere; }
+.dn-trash-meta { margin-top: 2px; color: var(--dn-muted); font-size: 11px; overflow-wrap: anywhere; }
+.dn-trash-actions { display: flex; flex-wrap: wrap; gap: 4px; flex: 0 0 auto; }
+.dn-trash-empty { padding: 18px 0; color: var(--dn-muted); text-align: center; font-size: 12px; }
+.dn-symbol-modal { width: min(640px, 100%); }
+.dn-symbol-hint { margin: 0 0 8px; color: var(--dn-muted); font-size: 11.5px; }
+.dn-symbol-section-title { margin: 10px 0 4px; color: var(--dn-muted); font-size: 11px; font-weight: 600; }
+.dn-symbol-grid { display: flex; flex-wrap: wrap; gap: 4px; }
+.dn-symbol-btn {
+  min-width: 32px;
+  height: 30px;
+  padding: 0 7px;
+  border: 1px solid var(--dn-border);
+  border-radius: 6px;
+  background: var(--dn-surface);
+  color: var(--dn-text);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.dn-symbol-btn:hover { border-color: var(--dn-accent); background: color-mix(in srgb, var(--dn-accent) 10%, var(--dn-surface)); }
+.dn-editor-body { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; }
+.dn-editor-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.dn-editor-split { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; }
+.dn-split-pane { flex: 1 1 50%; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.dn-split-pane + .dn-split-pane { margin-left: 14px; padding-left: 14px; border-left: 1px solid var(--dn-border); }
+.dn-split-editor { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.dn-split-preview { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.dn-split-preview > .dn-preview { min-height: 0; }
+.dn-outline {
+  flex: 0 0 auto;
+  width: 180px;
+  min-height: 0;
+  margin-left: 16px;
+  padding: 4px 0 12px 12px;
+  border-left: 1px solid var(--dn-border);
+  overflow: auto;
+}
+.dn-outline-title { margin: 0 0 6px; color: var(--dn-muted); font-size: 11px; font-weight: 600; }
+.dn-outline-item {
+  display: block;
+  width: 100%;
+  padding: 3px 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dn-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.dn-outline-item:hover { background: color-mix(in srgb, var(--dn-text) 7%, transparent); color: var(--dn-accent); }
+.dn-outline-empty { color: var(--dn-muted); font-size: 11.5px; }
+.dn-annotated { position: relative; display: table; max-width: 100%; margin: 10px auto; line-height: 0; }
+.dn-annotated > img { display: block; max-width: 100%; height: auto; margin: 0; border-radius: 8px; cursor: zoom-in; }
+.dn-annotation-overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; border-radius: 8px; pointer-events: none; }
+.dn-appearance-section { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--dn-border); }
+.dn-field-label { display: block; margin-bottom: 3px; font-size: 12px; font-weight: 600; }
+.dn-bg-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.dn-bg-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--dn-border);
+  border-radius: 7px;
+  background: var(--dn-surface);
+  color: var(--dn-text);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.dn-bg-swatch.dn-active { border-color: var(--dn-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dn-accent) 20%, transparent); }
+.dn-bg-dot { display: inline-block; width: 14px; height: 14px; flex: 0 0 auto; border: 1px solid var(--dn-border); border-radius: 4px; }
+.dn-range-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dn-range-row input[type="range"] { flex: 1 1 140px; min-width: 100px; accent-color: var(--dn-accent); }
+.dn-range-value { min-width: 52px; color: var(--dn-muted); font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
+.dn-check-row { display: flex; align-items: center; gap: 6px; color: var(--dn-text); font-size: 12px; }
+.dn-check-row input { margin: 0; accent-color: var(--dn-accent); }
+.dn-color-input { width: 42px; height: 28px; padding: 0; border: 1px solid var(--dn-border); border-radius: 6px; background: var(--dn-surface); cursor: pointer; }
+.dn-annotation-modal {
+  width: min(1080px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  overflow: hidden;
+  border: 1px solid var(--dn-border-strong);
+  border-radius: 14px;
+  background: var(--dsw-alias-bg-overlay);
+  color: var(--dn-text);
+}
+.dn-annotation-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dn-annotation-head h2 { margin: 0; font-size: 15px; }
+.dn-annotation-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dn-annotation-tool {
+  padding: 4px 8px;
+  border: 1px solid var(--dn-border);
+  border-radius: 6px;
+  background: var(--dn-surface);
+  color: var(--dn-text);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.dn-annotation-tool.dn-active { border-color: var(--dn-accent); background: color-mix(in srgb, var(--dn-accent) 14%, var(--dn-surface)); font-weight: 600; }
+.dn-color-swatch { width: 20px; height: 20px; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
+.dn-color-swatch.dn-active { border-color: var(--dn-text); }
+.dn-annotation-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--dn-border);
+  border-radius: 8px;
+  background: var(--dn-surface-2);
+}
+.dn-annotation-wrap { position: relative; display: inline-block; max-width: 100%; line-height: 0; touch-action: none; }
+.dn-annotation-wrap > img { display: block; max-width: 100%; height: auto; user-select: none; pointer-events: none; border-radius: 4px; }
+.dn-annotation-edit-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; border-radius: 4px; cursor: crosshair; touch-action: none; pointer-events: all; }
+.dn-annotation-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dn-annotation-hint { margin-right: auto; color: var(--dn-muted); font-size: 11px; }
+.dn-excerpt-action {
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-brand-primary, var(--dn-accent));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dn-excerpt-action:hover { text-decoration: underline; }
 @container (max-width: 560px) {
   .dn-root .dn-vault { display: none; }
   .dn-format-bar { flex-wrap: wrap; overflow-x: visible; row-gap: 2px; }
@@ -1235,15 +1668,19 @@ window.__ModuleLoader__.load({
     }
 
     const API = {
-      async overview(q, tag) {
+      async overview(q, tag, sort) {
         const params = new URLSearchParams()
         if (q) params.set('q', q)
         if (tag) params.set('tag', tag)
+        if (sort && sort !== 'updated') params.set('sort', sort === 'recent' ? 'updated' : sort)
         const search = params.toString()
         return apiRequest(`overview${search ? `?${search}` : ''}`, { cache: 'no-store' })
       },
       async setVault(vaultPath) {
         return apiRequest('settings', jsonOptions({ vaultPath }))
+      },
+      async saveAppearance(appearance) {
+        return apiRequest('appearance', jsonOptions(appearance))
       },
       async draftId() {
         return apiRequest('draft-id', { method: 'POST' })
@@ -1259,6 +1696,27 @@ window.__ModuleLoader__.load({
       },
       async discardDraft(id) {
         return apiRequest('discard-draft', jsonOptions({ id }))
+      },
+      async getTrash() {
+        return apiRequest('trash', { cache: 'no-store' })
+      },
+      async restoreTrash(trashId) {
+        return apiRequest('trash-restore', jsonOptions({ trashId }))
+      },
+      async purgeTrash(trashId) {
+        return apiRequest('trash-purge', jsonOptions({ trashId }))
+      },
+      async getForeignNote(file) {
+        return apiRequest(`foreign-note?file=${encodeURIComponent(file)}`, { cache: 'no-store' })
+      },
+      async importMarkdown(file, mode, expectedHash) {
+        return apiRequest('import-markdown', jsonOptions({ file, mode, expectedHash }))
+      },
+      async getAnnotations(noteId) {
+        return apiRequest(`annotations-map?noteId=${encodeURIComponent(noteId)}`, { cache: 'no-store' })
+      },
+      async saveAnnotations(noteId, file, annotations) {
+        return apiRequest('annotations-save', jsonOptions({ noteId, file, annotations }))
       },
       async uploadImage(noteId, file) {
         const params = new URLSearchParams({ noteId, name: file.name || 'image' })
@@ -1284,6 +1742,7 @@ window.__ModuleLoader__.load({
         title: editor.title || '',
         body: editor.body || '',
         tags: Array.isArray(editor.tags) ? [...editor.tags] : [],
+        pinned: !!editor.pinned,
       }
     }
 
@@ -1298,6 +1757,7 @@ window.__ModuleLoader__.load({
       return editor.title === baseline.title
         && editor.body === baseline.body
         && sameTags(editor.tags, baseline.tags)
+        && !!editor.pinned === !!baseline.pinned
     }
 
     function cleanTag(value) {
@@ -1412,45 +1872,77 @@ window.__ModuleLoader__.load({
       return ''
     }
 
-    const markdownRenderer = new MarkdownIt({
-      html: false,
-      linkify: true,
-      breaks: true,
-      typographer: false,
-    })
-    const defaultMarkdownImageRule = markdownRenderer.renderer.rules.image
-    const defaultMarkdownLinkOpenRule = markdownRenderer.renderer.rules.link_open
+    function createMarkdownRenderer(enableMark) {
+      const renderer = new MarkdownIt({
+        html: false,
+        linkify: true,
+        breaks: true,
+        typographer: false,
+      })
+      if (enableMark) renderer.use(markdownItMark)
+      const defaultImageRule = renderer.renderer.rules.image
+      const defaultLinkOpenRule = renderer.renderer.rules.link_open
+      const defaultHeadingOpenRule = renderer.renderer.rules.heading_open
 
-    markdownRenderer.renderer.rules.image = function imageRule(tokens, idx, options, env, self) {
-      const token = tokens[idx]
-      const resolved = resolvePreviewImageSrc(token.attrGet('src') || '', env && env.noteId)
-      if (!resolved) {
-        const alt = self.renderInlineAsText(token.children || [], options, env)
-        const fallback = env && env.imageFallback ? env.imageFallback : '图片'
-        return `<span class="dn-preview-missing-image">${escapeHtml(alt || fallback)}</span>`
+      renderer.renderer.rules.image = function imageRule(tokens, idx, options, env, self) {
+        const token = tokens[idx]
+        const rawSrc = token.attrGet('src') || ''
+        const resolved = resolvePreviewImageSrc(rawSrc, env && env.noteId)
+        if (!resolved) {
+          const alt = self.renderInlineAsText(token.children || [], options, env)
+          const fallback = env && env.imageFallback ? env.imageFallback : '图片'
+          return `<span class="dn-preview-missing-image">${escapeHtml(alt || fallback)}</span>`
+        }
+        token.attrSet('src', resolved)
+        token.attrSet('loading', 'lazy')
+        token.attrSet('decoding', 'async')
+        const local = /^assets\/([A-Za-z0-9_-]+)\/([^/\\]+)$/.exec(rawSrc)
+        if (local && env && local[1] === env.noteId) {
+          token.attrSet('data-dn-file', local[2])
+          const html = defaultImageRule(tokens, idx, options, env, self)
+          const annotations = env.annotations && env.annotations[local[2]]
+          return annotations ? annotatedImageHtml(html, annotations, local[2]) : html
+        }
+        return defaultImageRule(tokens, idx, options, env, self)
       }
-      token.attrSet('src', resolved)
-      token.attrSet('loading', 'lazy')
-      token.attrSet('decoding', 'async')
-      return defaultMarkdownImageRule(tokens, idx, options, env, self)
+
+      renderer.renderer.rules.link_open = function linkOpenRule(tokens, idx, options, env, self) {
+        const token = tokens[idx]
+        const href = token.attrGet('href') || ''
+        if (/^https?:\/\//i.test(href)) {
+          token.attrSet('target', '_blank')
+          token.attrSet('rel', 'noopener noreferrer')
+        }
+        return defaultLinkOpenRule
+          ? defaultLinkOpenRule(tokens, idx, options, env, self)
+          : self.renderToken(tokens, idx, options)
+      }
+
+      renderer.renderer.rules.heading_open = function headingOpenRule(tokens, idx, options, env, self) {
+        const token = tokens[idx]
+        if (env && typeof env === 'object') {
+          if (typeof env.nextHeadingIndex !== 'number') env.nextHeadingIndex = 0
+          token.attrSet('id', `dn-heading-${env.nextHeadingIndex}`)
+          env.nextHeadingIndex += 1
+        }
+        return defaultHeadingOpenRule
+          ? defaultHeadingOpenRule(tokens, idx, options, env, self)
+          : self.renderToken(tokens, idx, options)
+      }
+
+      return renderer
     }
 
-    markdownRenderer.renderer.rules.link_open = function linkOpenRule(tokens, idx, options, env, self) {
-      const token = tokens[idx]
-      const href = token.attrGet('href') || ''
-      if (/^https?:\/\//i.test(href)) {
-        token.attrSet('target', '_blank')
-        token.attrSet('rel', 'noopener noreferrer')
-      }
-      return defaultMarkdownLinkOpenRule
-        ? defaultMarkdownLinkOpenRule(tokens, idx, options, env, self)
-        : self.renderToken(tokens, idx, options)
-    }
+    const markdownRenderer = createMarkdownRenderer(false)
+    const markdownRendererWithMark = createMarkdownRenderer(true)
 
-    function renderMarkdown(markdown, noteId, imageFallback) {
-      return markdownRenderer.render(String(markdown ?? ''), {
+    function renderMarkdown(markdown, noteId, imageFallback, options = {}) {
+      const renderer = options && options.enableMark ? markdownRendererWithMark : markdownRenderer
+      return renderer.render(String(markdown ?? ''), {
         noteId: noteId || '',
         imageFallback: imageFallback || '图片',
+        annotations: (options && options.annotations) || null,
+        nextHeadingIndex: 0,
       })
     }
 
@@ -1482,6 +1974,7 @@ window.__ModuleLoader__.load({
             title: typeof baseline.title === 'string' ? baseline.title : editor.title,
             body: typeof baseline.body === 'string' ? baseline.body : editor.body,
             tags: Array.isArray(baseline.tags) ? baseline.tags : [...editor.tags],
+            pinned: !!baseline.pinned,
           },
         }
       } catch {
@@ -1569,6 +2062,31 @@ window.__ModuleLoader__.load({
           h('path', { d: 'M16 21v-3a2 2 0 0 1 2-2h3' }),
           h('path', { d: 'M3 16h3a2 2 0 0 1 2 2v3' }))
       }
+      if (name === 'pin') {
+        return h('svg', svgProps,
+          h('path', { d: 'M9 4h6l-1 6 4 4H6l4-4z' }),
+          h('path', { d: 'M12 14v7' }))
+      }
+      if (name === 'palette') {
+        return h('svg', svgProps,
+          h('path', { d: 'M12 3a9 9 0 1 0 0 18c1.2 0 1.7-0.8 1.7-1.6 0-1.6-1.2-1.8-1.2-3 0-0.8 0.6-1.4 1.5-1.4H16a5 5 0 0 0 5-5C21 6 17 3 12 3z' }),
+          h('circle', { cx: '7.5', cy: '11.5', r: '1', fill: 'currentColor', stroke: 'none' }),
+          h('circle', { cx: '10.5', cy: '7.5', r: '1', fill: 'currentColor', stroke: 'none' }),
+          h('circle', { cx: '15', cy: '8', r: '1', fill: 'currentColor', stroke: 'none' }))
+      }
+      if (name === 'trash') {
+        return h('svg', svgProps,
+          h('path', { d: 'M4 7h16' }),
+          h('path', { d: 'M9 7V4h6v3' }),
+          h('path', { d: 'M6 7l1 13h10l1-13' }),
+          h('path', { d: 'M10 11v6M14 11v6' }))
+      }
+      if (name === 'outline') {
+        return h('svg', svgProps,
+          h('path', { d: 'M4 6h16M8 12h12M8 18h12' }),
+          h('circle', { cx: '4.5', cy: '12', r: '1', fill: 'currentColor', stroke: 'none' }),
+          h('circle', { cx: '4.5', cy: '18', r: '1', fill: 'currentColor', stroke: 'none' }))
+      }
       return null
     }
 
@@ -1582,6 +2100,116 @@ window.__ModuleLoader__.load({
         onMouseDown: (event) => event.preventDefault(),
         onClick: () => { if (onFormat) onFormat(kind) },
       }, glyph ? h('span', { 'aria-hidden': true }, glyph) : vector)
+    }
+
+    const ANNOTATION_COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#0a84ff', '#af52de', '#ffffff', '#111111']
+    const ANNOTATION_TOOL_DEFS = [
+      { id: 'rect', glyph: '▭', labelKey: 'annotationToolRect' },
+      { id: 'ellipse', glyph: '◯', labelKey: 'annotationToolEllipse' },
+      { id: 'arrow', glyph: '→', labelKey: 'annotationToolArrow' },
+      { id: 'text', glyph: 'T', labelKey: 'annotationToolText' },
+    ]
+    const APPEARANCE_BG_LABEL_KEYS = {
+      paper: 'appearanceBgPaper',
+      mint: 'appearanceBgMint',
+      sky: 'appearanceBgSky',
+      lavender: 'appearanceBgLavender',
+      dark: 'appearanceBgDark',
+    }
+    const SYMBOL_GROUPS = [
+      { key: 'symbolGroupPunctuation', symbols: ['，', '。', '、', '；', '：', '？', '！', '“', '”', '‘', '’', '（', '）', '【', '】', '《', '》', '「', '」', '『', '』', '…', '—', '·', '•'] },
+      { key: 'symbolGroupMath', symbols: ['±', '×', '÷', '≈', '≠', '≤', '≥', '∞', '√', '∑', '∏', '∫', '∂', '∆', 'π', '°', '′', '″', '∈', '∉', '⊂', '⊃', '∪', '∩', '∀', '∃', '∴', '∵'] },
+      { key: 'symbolGroupArrows', symbols: ['←', '→', '↑', '↓', '↔', '↕', '⇐', '⇒', '⇔', '↗', '↘', '↖', '↙', '↺', '↻'] },
+      { key: 'symbolGroupNumbers', symbols: ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩', '⑴', '⑵', '⑶', '⒈', '⒉', '⒊', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ'] },
+      { key: 'symbolGroupCurrency', symbols: ['¥', '$', '€', '£', '₩', '₹', '₽', '¢', '¤'] },
+      { key: 'symbolGroupLatin', symbols: ['á', 'à', 'â', 'ä', 'ã', 'å', 'æ', 'ç', 'é', 'è', 'ê', 'ë', 'í', 'ì', 'î', 'ï', 'ñ', 'ó', 'ò', 'ô', 'ö', 'õ', 'ø', 'œ', 'ß', 'ú', 'ù', 'û', 'ü', 'ý', 'ÿ'] },
+      { key: 'symbolGroupMisc', symbols: ['★', '☆', '♠', '♣', '♥', '♦', '✓', '✔', '✗', '✘', '☐', '☑', '☒', '♪', '♫', '☀', '☁', '☂', '☃', '⚠', '⌘', '⌥', '⇧', '↵', '⌫', '©', '®', '™', '§', '¶', '†', '‡'] },
+    ]
+
+    const excerptBus = {
+      pending: null,
+      listeners: new Set(),
+      publish(item) {
+        this.pending = item
+        for (const listener of Array.from(this.listeners)) {
+          try { listener() } catch { /* listener best-effort */ }
+        }
+      },
+      takeFor(sessionId) {
+        const item = this.pending
+        if (!item) return null
+        if (sessionId !== undefined && item.sessionId !== sessionId) return null
+        this.pending = null
+        return item
+      },
+    }
+
+    function SelectionExcerptAction(props) {
+      const {
+        t, sessionId, readText, clearSelection, dismiss, saveExcerpt, useSessions,
+      } = props
+      const sessionTitle = typeof useSessions === 'function'
+        ? useSessions((state) => {
+          const row = state && state.byId ? state.byId[sessionId] : null
+          return row ? (row.displayTitle || row.title || '') : ''
+        })
+        : ''
+      if (typeof saveExcerpt !== 'function') return null
+      return h('button', {
+        type: 'button',
+        className: 'dn-excerpt-action',
+        title: t('excerptAddHint'),
+        'aria-label': t('excerptAddHint'),
+        onPointerDown: (event) => { event.preventDefault() },
+        onClick: () => {
+          const text = typeof readText === 'function' ? readText() : null
+          if (text === null) {
+            if (typeof dismiss === 'function') dismiss()
+            return
+          }
+          const ok = saveExcerpt({ text, sessionId, sessionTitle: sessionTitle || '' })
+          if (ok === false) return
+          if (typeof clearSelection === 'function') clearSelection()
+          if (typeof dismiss === 'function') dismiss()
+        },
+      }, t('excerptAdd'))
+    }
+
+    let turndownInstance = null
+    function turndownMarkdown(html) {
+      const source = String(html ?? '').trim()
+      if (!source) return ''
+      if (!turndownInstance) {
+        turndownInstance = new TurndownService({
+          headingStyle: 'atx',
+          hr: '---',
+          bulletListMarker: '-',
+          codeBlockStyle: 'fenced',
+          emDelimiter: '*',
+          strongDelimiter: '**',
+          linkStyle: 'inlined',
+        })
+        turndownInstance.use(gfm)
+        turndownInstance.remove(['script', 'style', 'noscript', 'meta', 'link'])
+      }
+      return turndownInstance.turndown(source)
+        .replace(/\u00a0/g, ' ')
+        .replace(/^(\s*[-*+]) {2,}/gm, '$1 ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+    }
+
+    function insideFencedCode(text, pos) {
+      const before = String(text ?? '').slice(0, Math.max(0, Number(pos) || 0))
+      let fence = ''
+      for (const line of before.split('\n')) {
+        const match = /^\s*(`{3,}|~{3,})/.exec(line)
+        if (!match) continue
+        const marker = match[1][0]
+        if (!fence) fence = marker
+        else if (fence === marker) fence = ''
+      }
+      return !!fence
     }
 
     const AUTO_SAVE_DELAY = 800
@@ -1846,6 +2474,21 @@ window.__ModuleLoader__.load({
       const [sideCollapsed, setSideCollapsed] = useState(false)
       const [sideWidth, setSideWidth] = useState(SIDE_DEFAULT_WIDTH)
       const [linkDialog, setLinkDialog] = useState(null)
+      const [sortMode, setSortMode] = useState('updated')
+      const [recentIds, setRecentIds] = useState([])
+      const [foreignNote, setForeignNote] = useState(null)
+      const [importing, setImporting] = useState(false)
+      const [trashOpen, setTrashOpen] = useState(false)
+      const [trashItems, setTrashItems] = useState([])
+      const [trashLoading, setTrashLoading] = useState(false)
+      const [symbolPanel, setSymbolPanel] = useState(false)
+      const [recentSymbols, setRecentSymbols] = useState([])
+      const [appearance, setAppearance] = useState(DEFAULT_APPEARANCE)
+      const [appearanceOpen, setAppearanceOpen] = useState(false)
+      const [annotation, setAnnotation] = useState(null)
+      const [annotations, setAnnotations] = useState({})
+      const [outlineOpen, setOutlineOpen] = useState(false)
+      const [excerptTick, setExcerptTick] = useState(0)
 
       const restoredRef = useRef(false)
       const loadSeqRef = useRef(0)
@@ -1866,6 +2509,9 @@ window.__ModuleLoader__.load({
       const uiLoadedRef = useRef(false)
       const titleDirtyRef = useRef(false)
       const sideDragRef = useRef(null)
+      const scrollSyncRef = useRef({ lockUntil: 0, source: '' })
+      const appearanceTimerRef = useRef(0)
+      const appearanceLoadedRef = useRef(false)
 
       latestRef.current = {
         editor,
@@ -1882,6 +2528,10 @@ window.__ModuleLoader__.load({
 
       const dirty = useMemo(() => !snapshotMatches(editor, baseline), [editor, baseline])
       const busy = deleting || uploading > 0 || editorLoading
+      const splitAvailable = containerWidth >= 640
+      const outlineAvailable = containerWidth >= 760
+      const highlightTerms = useMemo(() => queryDebounced.toLowerCase().split(/\s+/).filter(Boolean), [queryDebounced])
+      const outlineItems = useMemo(() => parseOutline(editor ? editor.body : ''), [editor && editor.body])
 
       useEffect(() => {
         const timer = window.setTimeout(() => setQueryDebounced(query.trim()), 220)
@@ -1891,10 +2541,14 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         let alive = true
         setFetching(true)
-        API.overview(queryDebounced, activeTag || '').then((data) => {
+        API.overview(queryDebounced, activeTag || '', sortMode).then((data) => {
           if (!alive) return
           setOverview(data)
           setPageError(null)
+          if (data.appearance && !appearanceLoadedRef.current) {
+            appearanceLoadedRef.current = true
+            setAppearance(normalizeAppearance(data.appearance))
+          }
           if (data.configured && !data.vaultError && !restoredRef.current) {
             restoredRef.current = true
             const saved = readSavedDraft(draftKey)
@@ -1910,7 +2564,7 @@ window.__ModuleLoader__.load({
           if (alive) setFetching(false)
         })
         return () => { alive = false }
-      }, [queryDebounced, activeTag, refreshTick, draftKey])
+      }, [queryDebounced, activeTag, refreshTick, draftKey, sortMode])
 
       useEffect(() => {
         if (!overview || !overview.vaultPath) return
@@ -1935,6 +2589,14 @@ window.__ModuleLoader__.load({
           if (prefs && typeof prefs === 'object') {
             if (typeof prefs.sideWidth === 'number') setSideWidth(toSideWidth(prefs.sideWidth))
             if (typeof prefs.sideCollapsed === 'boolean') setSideCollapsed(prefs.sideCollapsed)
+            if (['updated', 'created', 'title', 'recent'].includes(prefs.sortMode)) setSortMode(prefs.sortMode)
+            if (Array.isArray(prefs.recentIds)) {
+              setRecentIds(prefs.recentIds.filter((id) => typeof id === 'string').slice(0, 24))
+            }
+            if (Array.isArray(prefs.recentSymbols)) {
+              setRecentSymbols(prefs.recentSymbols.filter((symbol) => typeof symbol === 'string').slice(0, 8))
+            }
+            if (typeof prefs.outlineOpen === 'boolean') setOutlineOpen(prefs.outlineOpen)
           }
         } catch {
           // Preferences are optional.
@@ -1976,6 +2638,62 @@ window.__ModuleLoader__.load({
         writeUiPrefs({ sideCollapsed: !!sideCollapsed })
       }, [sideCollapsed])
 
+      useEffect(() => {
+        if (!uiLoadedRef.current) return
+        writeUiPrefs({ sortMode })
+      }, [sortMode])
+
+      useEffect(() => {
+        if (!uiLoadedRef.current) return
+        writeUiPrefs({ recentIds: recentIds.slice(0, 24) })
+      }, [recentIds])
+
+      useEffect(() => {
+        if (!uiLoadedRef.current) return
+        writeUiPrefs({ recentSymbols: recentSymbols.slice(0, 8) })
+      }, [recentSymbols])
+
+      useEffect(() => {
+        if (!uiLoadedRef.current) return
+        writeUiPrefs({ outlineOpen: !!outlineOpen })
+      }, [outlineOpen])
+
+      useEffect(() => {
+        if (viewMode !== 'split') return
+        if (containerWidth > 0 && containerWidth < 640) setViewMode('markdown')
+      }, [viewMode, containerWidth])
+
+      useEffect(() => {
+        const listener = () => setExcerptTick((tick) => tick + 1)
+        excerptBus.listeners.add(listener)
+        return () => { excerptBus.listeners.delete(listener) }
+      }, [])
+
+      // Consume a pending "save to notes" excerpt for this session once the
+      // workbench is ready and no blocking operation is in progress.
+      useEffect(() => {
+        if (excerptTick === 0 && !excerptBus.pending) return undefined
+        if (!overview || !overview.configured || overview.vaultError) return undefined
+        if (busy || importing) return undefined
+        const item = excerptBus.takeFor(props.sessionId)
+        if (!item) return undefined
+        ;(async () => {
+          try {
+            if (latestRef.current && latestRef.current.editor) {
+              const ok = await flushPendingSave()
+              if (!ok) {
+                if (!excerptBus.pending) excerptBus.pending = item
+                return
+              }
+            }
+            await createExcerptDraft(item)
+          } catch (error) {
+            notify('error', error instanceof Error ? error.message : String(error))
+          }
+        })()
+        return undefined
+      }, [excerptTick, overview && overview.configured, overview && overview.vaultPath, busy, importing, props.sessionId])
+
       // Debounced auto-save. One save is in flight at a time; the effect
       // re-arms itself after the save finishes when edits remain. Failures
       // surface in editorError, which pauses the timer until the user retries
@@ -2012,6 +2730,7 @@ window.__ModuleLoader__.load({
         const a = autoRef.current
         if (a.timer) window.clearTimeout(a.timer)
         if (a.retryTimer) window.clearTimeout(a.retryTimer)
+        if (appearanceTimerRef.current) window.clearTimeout(appearanceTimerRef.current)
         a.timer = 0
         a.retryTimer = 0
       }, [])
@@ -2053,15 +2772,59 @@ window.__ModuleLoader__.load({
       }, [viewMode, editor && editor.id])
 
       useEffect(() => {
-        if (!settingsOpen && !previewImage && !linkDialog) return undefined
+        if (viewMode !== 'split') return undefined
+        const view = cmRef.current
+        const preview = previewRef.current
+        if (!view || !preview) return undefined
+        const sync = (source, from, to) => () => {
+          const now = Date.now()
+          const lock = scrollSyncRef.current
+          if (lock.source && lock.source !== source && now < lock.lockUntil) return
+          const maxFrom = from.scrollHeight - from.clientHeight
+          const maxTo = to.scrollHeight - to.clientHeight
+          if (maxFrom <= 0 || maxTo <= 0) return
+          const ratio = Math.max(0, Math.min(1, from.scrollTop / maxFrom))
+          scrollSyncRef.current = { source, lockUntil: now + 180 }
+          to.scrollTop = Math.round(ratio * maxTo)
+        }
+        const onEditor = sync('editor', view.scrollDOM, preview)
+        const onPreview = sync('preview', preview, view.scrollDOM)
+        view.scrollDOM.addEventListener('scroll', onEditor, { passive: true })
+        preview.addEventListener('scroll', onPreview, { passive: true })
+        return () => {
+          view.scrollDOM.removeEventListener('scroll', onEditor)
+          preview.removeEventListener('scroll', onPreview)
+        }
+      }, [viewMode, editor && editor.id])
+
+      useEffect(() => {
+        const anyOverlay = settingsOpen || !!previewImage || !!linkDialog || symbolPanel
+          || trashOpen || appearanceOpen || !!annotation
+        if (!anyOverlay) return undefined
         const handler = (event) => {
           if (event.key !== 'Escape') return
+          if (annotation) {
+            requestCloseAnnotation()
+            return
+          }
           if (linkDialog) {
             setLinkDialog(null)
             return
           }
           if (previewImage) {
             setPreviewImage(null)
+            return
+          }
+          if (symbolPanel) {
+            setSymbolPanel(false)
+            return
+          }
+          if (trashOpen) {
+            if (!trashLoading) setTrashOpen(false)
+            return
+          }
+          if (appearanceOpen) {
+            setAppearanceOpen(false)
             return
           }
           if (settingsOpen && !settingsSaving) {
@@ -2071,10 +2834,11 @@ window.__ModuleLoader__.load({
         }
         window.addEventListener('keydown', handler)
         return () => window.removeEventListener('keydown', handler)
-      }, [settingsOpen, settingsSaving, previewImage, !!linkDialog])
+      }, [settingsOpen, settingsSaving, previewImage, !!linkDialog, symbolPanel, trashOpen, trashLoading, appearanceOpen, annotation])
 
       useEffect(() => {
-        const overlayOpen = settingsOpen || !!previewImage || !!linkDialog
+        const overlayOpen = settingsOpen || !!previewImage || !!linkDialog || symbolPanel
+          || trashOpen || appearanceOpen || !!annotation
         if (!overlayOpen) return undefined
         const timer = window.setTimeout(() => {
           const dialog = dialogRef.current
@@ -2121,10 +2885,16 @@ window.__ModuleLoader__.load({
             }, 0)
           }
         }
-      }, [settingsOpen, previewImage, !!linkDialog])
+      }, [settingsOpen, previewImage, !!linkDialog, symbolPanel, trashOpen, appearanceOpen, !!annotation])
 
       function notify(kind, text) {
         setToast({ kind, text })
+      }
+
+      function requestCloseAnnotation() {
+        if (!annotation) return
+        if (annotation.dirty && !window.confirm(t('annotationDiscardConfirm'))) return
+        setAnnotation(null)
       }
 
       async function releaseDraft(ed) {
@@ -2164,8 +2934,14 @@ window.__ModuleLoader__.load({
         setImageError(null)
         setTagInput('')
         setDragOver(false)
+        setAnnotations({})
         if (previous) void releaseDraft(previous)
         return true
+      }
+
+      function rememberNote(id) {
+        if (typeof id !== 'string' || !id) return
+        setRecentIds((previous) => [id, ...previous.filter((item) => item !== id)].slice(0, 24))
       }
 
       async function openNote(id) {
@@ -2181,12 +2957,18 @@ window.__ModuleLoader__.load({
         loadSeqRef.current = seq
         setEditorLoading(true)
         try {
-          const result = await API.getNote(id)
+          const [result, annotationResult] = await Promise.all([
+            API.getNote(id),
+            API.getAnnotations(id).catch(() => ({ annotations: {} })),
+          ])
           if (loadSeqRef.current !== seq) return
           const note = { ...result.note, isNew: false }
           titleDirtyRef.current = false
           setEditor(note)
           setBaseline(snapshotOf(note))
+          setAnnotations((annotationResult && annotationResult.annotations) || {})
+          setForeignNote(null)
+          rememberNote(id)
           setEditorError(null)
           setTagInput('')
           setImageError(null)
@@ -2224,13 +3006,17 @@ window.__ModuleLoader__.load({
             title: '',
             body: '',
             tags: [],
+            pinned: false,
             created: result.createdAt,
             updated: '',
             filename: '',
             revision: null,
             isNew: true,
           })
-          setBaseline({ title: '', body: '', tags: [] })
+          setBaseline({ title: '', body: '', tags: [], pinned: false })
+          setAnnotations({})
+          setForeignNote(null)
+          rememberNote(result.id)
           setEditorError(null)
           setImageError(null)
           setTagInput('')
@@ -2241,6 +3027,426 @@ window.__ModuleLoader__.load({
           if (loadSeqRef.current === seq) notify('error', error instanceof Error ? error.message : String(error))
         } finally {
           if (loadSeqRef.current === seq) setEditorLoading(false)
+        }
+      }
+
+      async function createExcerptDraft(item) {
+        const text = String(item && item.text ? item.text : '').replace(/\r\n?/g, '\n').replace(/\n+$/, '')
+        if (!text.trim()) return
+        if (!leaveEditor()) return
+        const seq = loadSeqRef.current + 1
+        loadSeqRef.current = seq
+        setEditorLoading(true)
+        try {
+          const result = await API.draftId()
+          if (loadSeqRef.current !== seq) return
+          const quoted = text.split('\n').map((line) => (line.length > 0 ? `> ${line}` : '>')).join('\n')
+          const sourceTitle = String(item.sessionTitle || '').replace(/\s+/g, ' ').trim()
+          const now = new Date().toISOString()
+          const title = Array.from(`${t('excerptDefaultTitle')} · ${sourceTitle || formatStamp(now)}`).slice(0, 200).join('')
+          const sourceLine = sourceTitle ? tr(t, 'excerptSourceLine', { title: sourceTitle }) : t('excerptFromSession')
+          const draft = {
+            id: result.id,
+            title,
+            body: `${quoted}\n\n—— ${sourceLine}`,
+            tags: [],
+            pinned: false,
+            created: result.createdAt,
+            updated: '',
+            filename: '',
+            revision: null,
+            isNew: true,
+            sourceSessionId: String(item.sessionId || ''),
+            sourceSessionTitle: sourceTitle,
+          }
+          titleDirtyRef.current = false
+          setEditor(draft)
+          setBaseline({ title: '', body: '', tags: [], pinned: false })
+          setEditorError(null)
+          setImageError(null)
+          setTagInput('')
+          setAnnotations({})
+          setForeignNote(null)
+          setQuery('')
+          setQueryDebounced('')
+          setActiveTag(null)
+          previewScrollRef.current = 0
+          markdownScrollRef.current = { top: 0, start: null, end: null }
+          setViewMode('markdown')
+          rememberNote(draft.id)
+        } catch (error) {
+          notify('error', error instanceof Error ? error.message : String(error))
+        } finally {
+          if (loadSeqRef.current === seq) setEditorLoading(false)
+        }
+      }
+
+      async function openForeignNote(file) {
+        if (busy || importing) return
+        if (latestRef.current && latestRef.current.editor) {
+          const flushed = await flushPendingSave()
+          if (!flushed) return
+        }
+        if (busy) return
+        if (latestRef.current && latestRef.current.editor) {
+          if (!leaveEditor()) return
+        }
+        const seq = loadSeqRef.current + 1
+        loadSeqRef.current = seq
+        setEditorLoading(true)
+        try {
+          const result = await API.getForeignNote(file)
+          if (loadSeqRef.current !== seq) return
+          setForeignNote(result.file)
+        } catch (error) {
+          if (loadSeqRef.current === seq) notify('error', error instanceof Error ? error.message : String(error))
+        } finally {
+          if (loadSeqRef.current === seq) setEditorLoading(false)
+        }
+      }
+
+      function closeForeignNote() {
+        setForeignNote(null)
+      }
+
+      async function importForeignNote(mode) {
+        if (!foreignNote || importing || busy) return
+        if (!window.confirm(mode === 'adopt' ? t('importAdoptConfirm') : t('importCopyConfirm'))) return
+        const file = foreignNote.file
+        const expectedHash = foreignNote.hash
+        setImporting(true)
+        try {
+          const result = await API.importMarkdown(file, mode, expectedHash)
+          const note = { ...result.note, isNew: false }
+          const seq = loadSeqRef.current + 1
+          loadSeqRef.current = seq
+          titleDirtyRef.current = false
+          setEditor(note)
+          setBaseline(snapshotOf(note))
+          setEditorError(null)
+          setImageError(null)
+          setTagInput('')
+          setAnnotations({})
+          setForeignNote(null)
+          previewScrollRef.current = 0
+          markdownScrollRef.current = { top: 0, start: null, end: null }
+          rememberNote(note.id)
+          setRefreshTick((tick) => tick + 1)
+          if (mode === 'adopt') notify('success', tr(t, 'adoptSuccess', { backup: result.backup || '' }))
+          else notify('success', tr(t, 'importSuccess', { title: note.title }))
+        } catch (error) {
+          notify('error', error instanceof Error ? error.message : String(error))
+        } finally {
+          setImporting(false)
+        }
+      }
+
+      async function loadTrashList() {
+        const result = await API.getTrash()
+        setTrashItems(Array.isArray(result.items) ? result.items : [])
+      }
+
+      async function openTrash() {
+        if (busy) return
+        previousFocusRef.current = document.activeElement
+        setTrashOpen(true)
+        setTrashLoading(true)
+        try {
+          await loadTrashList()
+        } catch (error) {
+          notify('error', error instanceof Error ? error.message : String(error))
+        } finally {
+          setTrashLoading(false)
+        }
+      }
+
+      async function restoreTrashItem(trashId) {
+        if (trashLoading) return
+        setTrashLoading(true)
+        try {
+          await API.restoreTrash(trashId)
+          await loadTrashList()
+          setRefreshTick((tick) => tick + 1)
+          notify('success', t('trashRestoreSuccess'))
+        } catch (error) {
+          notify('error', error instanceof Error ? error.message : String(error))
+        } finally {
+          setTrashLoading(false)
+        }
+      }
+
+      async function purgeTrashItem(trashId) {
+        if (trashLoading) return
+        if (!window.confirm(t('trashPurgeConfirm'))) return
+        setTrashLoading(true)
+        try {
+          await API.purgeTrash(trashId)
+          await loadTrashList()
+          notify('success', t('trashPurgeSuccess'))
+        } catch (error) {
+          notify('error', error instanceof Error ? error.message : String(error))
+        } finally {
+          setTrashLoading(false)
+        }
+      }
+
+      function openSymbolPanel() {
+        if (!cmRef.current) return
+        previousFocusRef.current = document.activeElement
+        setSymbolPanel(true)
+      }
+
+      function insertSymbol(symbol) {
+        const view = cmRef.current
+        if (!view) return
+        const selection = view.state.selection.main
+        view.dispatch({
+          changes: { from: selection.from, to: selection.to, insert: symbol },
+          selection: { anchor: selection.from + symbol.length },
+          scrollIntoView: true,
+          userEvent: 'input.symbol',
+        })
+        setRecentSymbols((previous) => [symbol, ...previous.filter((item) => item !== symbol)].slice(0, 8))
+      }
+
+      function openAppearance() {
+        previousFocusRef.current = document.activeElement
+        setAppearanceOpen(true)
+      }
+
+      function applyAppearancePatch(patch) {
+        const next = normalizeAppearance({ ...normalizeAppearance(appearance), ...patch })
+        setAppearance(next)
+        if (appearanceTimerRef.current) window.clearTimeout(appearanceTimerRef.current)
+        appearanceTimerRef.current = window.setTimeout(() => {
+          appearanceTimerRef.current = 0
+          API.saveAppearance(next).catch((error) => {
+            notify('error', error instanceof Error ? error.message : String(error))
+          })
+        }, 300)
+      }
+
+      function toggleOutline() {
+        if (!outlineAvailable) return
+        setOutlineOpen((value) => !value)
+      }
+
+      function jumpToOutline(item) {
+        const preview = previewRef.current
+        if (preview && viewMode !== 'markdown') {
+          const target = typeof preview.querySelector === 'function'
+            ? preview.querySelector(`#dn-heading-${item.index}`)
+            : null
+          if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' })
+        }
+        const view = cmRef.current
+        if (view && viewMode !== 'preview') {
+          const pos = Math.max(0, Math.min(item.from, view.state.doc.length))
+          view.dispatch({
+            selection: { anchor: pos, head: pos },
+            effects: EditorView.scrollIntoView(pos, { y: 'start' }),
+          })
+          view.focus()
+        }
+      }
+
+      function openSourceSession(sessionId) {
+        if (!sessionId) return
+        const open = props.openSession
+        if (typeof open !== 'function') {
+          notify('error', t('sourceUnavailable'))
+          return
+        }
+        try {
+          const result = open(sessionId)
+          if (result && typeof result.catch === 'function') {
+            result.catch(() => notify('error', t('sourceUnavailable')))
+          }
+        } catch {
+          notify('error', t('sourceUnavailable'))
+        }
+      }
+
+      function openAnnotationForImage(preview) {
+        if (!editor || !preview || !preview.file) return
+        const existing = annotations[preview.file]
+        const width = (existing && existing.width) || preview.width || 1
+        const height = (existing && existing.height) || preview.height || 1
+        const shapes = existing && Array.isArray(existing.shapes)
+          ? existing.shapes.map((shape) => ({ ...shape }))
+          : []
+        previousFocusRef.current = previewRef.current || document.activeElement
+        setPreviewImage(null)
+        setAnnotation({
+          noteId: editor.id,
+          file: preview.file,
+          src: preview.src || assetSrc(editor.id, preview.file),
+          alt: preview.alt || '',
+          width: Math.max(1, Math.round(width)),
+          height: Math.max(1, Math.round(height)),
+          shapes,
+          dirty: false,
+          tool: 'rect',
+          color: ANNOTATION_COLORS[0],
+          strokeWidth: 3,
+          busy: false,
+          error: null,
+          draft: null,
+        })
+      }
+
+      function annotationPoint(event) {
+        const rect = event.currentTarget.getBoundingClientRect()
+        if (!rect || rect.width <= 0 || rect.height <= 0) return null
+        return {
+          x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+          y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+        }
+      }
+
+      function annotationPointerDown(event) {
+        const current = annotation
+        if (!current || current.busy) return
+        const point = annotationPoint(event)
+        if (!point) return
+        if (current.tool === 'text') {
+          event.preventDefault()
+          const input = window.prompt(t('annotationTextPrompt'), '')
+          const text = String(input ?? '').replace(/\s+/g, ' ').trim().slice(0, 500)
+          if (!text) return
+          setAnnotation((previous) => (previous ? {
+            ...previous,
+            shapes: [...previous.shapes, {
+              type: 'text', x: point.x, y: point.y, text,
+              color: previous.color, fontSize: 18,
+            }],
+            dirty: true,
+          } : previous))
+          return
+        }
+        event.preventDefault()
+        try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* noop */ }
+        setAnnotation((previous) => (previous ? {
+          ...previous,
+          draft: {
+            type: previous.tool,
+            x1: point.x, y1: point.y, x2: point.x, y2: point.y,
+            color: previous.color,
+            strokeWidth: previous.strokeWidth,
+          },
+        } : previous))
+      }
+
+      function annotationPointerMove(event) {
+        if (!annotation || !annotation.draft) return
+        const point = annotationPoint(event)
+        if (!point) return
+        setAnnotation((previous) => (previous && previous.draft ? {
+          ...previous,
+          draft: { ...previous.draft, x2: point.x, y2: point.y },
+        } : previous))
+      }
+
+      function annotationPointerUp(event) {
+        if (!annotation || !annotation.draft) return
+        try { event.currentTarget.releasePointerCapture(event.pointerId) } catch { /* noop */ }
+        setAnnotation((previous) => {
+          if (!previous || !previous.draft) return previous
+          const finalShape = draftShapeToFinal(previous.draft)
+          if (!finalShape) return { ...previous, draft: null }
+          return {
+            ...previous,
+            shapes: [...previous.shapes, finalShape],
+            draft: null,
+            dirty: true,
+          }
+        })
+      }
+
+      function annotationUndo() {
+        setAnnotation((previous) => {
+          if (!previous || previous.shapes.length === 0) return previous
+          return { ...previous, shapes: previous.shapes.slice(0, -1), dirty: true }
+        })
+      }
+
+      function annotationClear() {
+        setAnnotation((previous) => (previous ? { ...previous, shapes: [], draft: null, dirty: true } : previous))
+      }
+
+      async function saveAnnotation() {
+        const current = annotation
+        if (!current || current.busy) return
+        setAnnotation((previous) => (previous ? { ...previous, busy: true, error: null } : previous))
+        try {
+          const result = await API.saveAnnotations(current.noteId, current.file, {
+            version: 1,
+            width: current.width,
+            height: current.height,
+            shapes: current.shapes,
+          })
+          const saved = normalizeAnnotations(result.annotations || { width: current.width, height: current.height, shapes: [] })
+          setAnnotations((previous) => {
+            const next = { ...previous }
+            if (saved.shapes.length > 0) next[current.file] = saved
+            else delete next[current.file]
+            return next
+          })
+          setAnnotation(null)
+          notify('success', t('annotationSaved'))
+        } catch (error) {
+          setAnnotation((previous) => (previous ? {
+            ...previous,
+            busy: false,
+            error: error instanceof Error ? error.message : String(error),
+          } : previous))
+        }
+      }
+
+      async function bakeAnnotation() {
+        const current = annotation
+        if (!current || current.busy) return
+        setAnnotation((previous) => (previous ? { ...previous, busy: true, error: null } : previous))
+        try {
+          const image = await new Promise((resolve, reject) => {
+            const element = new Image()
+            element.onload = () => resolve(element)
+            element.onerror = () => reject(new Error(t('annotationBakeHint')))
+            element.src = current.src
+          })
+          const canvas = document.createElement('canvas')
+          canvas.width = current.width || image.naturalWidth || 1
+          canvas.height = current.height || image.naturalHeight || 1
+          const context = canvas.getContext('2d')
+          if (!context) throw new Error('canvas unavailable')
+          context.drawImage(image, 0, 0, canvas.width, canvas.height)
+          drawAnnotationsOnCanvas(context, { shapes: current.shapes }, canvas.width, canvas.height)
+          const blob = await new Promise((resolve, reject) => {
+            canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('canvas export failed'))), 'image/png')
+          })
+          const file = new File([blob], `annotated-${Date.now()}.png`, { type: 'image/png' })
+          const result = await API.uploadImage(current.noteId, file)
+          const view = cmRef.current
+          const oldText = view ? view.state.doc.toString() : ((latestRef.current && latestRef.current.editor) || editor).body
+          const nextText = replaceImageTarget(oldText, current.noteId, current.file, result.asset.markdown)
+          if (view) {
+            view.dispatch({ changes: diffChange(oldText, nextText), userEvent: 'input.bake' })
+          } else {
+            setEditor((previous) => (previous ? { ...previous, body: nextText } : previous))
+          }
+          setAnnotations((previous) => {
+            const next = { ...previous }
+            delete next[current.file]
+            return next
+          })
+          setAnnotation(null)
+          notify('success', t('annotationBaked'))
+        } catch (error) {
+          setAnnotation((previous) => (previous ? {
+            ...previous,
+            busy: false,
+            error: error instanceof Error ? error.message : String(error),
+          } : previous))
         }
       }
 
@@ -2385,7 +3591,42 @@ window.__ModuleLoader__.load({
         if (files.length > 0) {
           event.preventDefault()
           void handleImageFiles(files, false)
+          return
         }
+        if (!editor || uploading > 0) return
+        const clipboard = event.clipboardData
+        if (!clipboard || typeof clipboard.getData !== 'function') return
+        const types = clipboard.types ? Array.from(clipboard.types) : []
+        if (!types.includes('text/html')) return
+        const view = cmRef.current
+        if (!view) return
+        const html = clipboard.getData('text/html')
+        if (!html) return
+        const selection = view.state.selection.main
+        if (insideFencedCode(view.state.doc.toString(), selection.from)) return
+        const markdown = turndownMarkdown(html)
+        if (!markdown) return
+        const plain = clipboard.getData('text/plain')
+        if (plain && markdown.trim() === String(plain).trim()) return
+        event.preventDefault()
+        const before = view.state.doc.sliceString(0, selection.from)
+        const after = view.state.doc.sliceString(selection.to)
+        const isBlock = /\n/.test(markdown) || /^(#{1,6}\s|[-*+]\s|\d+\.\s|>\s|```|\|)/.test(markdown)
+        let prefix = ''
+        let suffix = ''
+        if (isBlock) {
+          if (before && !before.endsWith('\n')) prefix = '\n\n'
+          else if (before.endsWith('\n') && !before.endsWith('\n\n')) prefix = '\n'
+          if (after && !after.startsWith('\n')) suffix = '\n\n'
+          else if (after.startsWith('\n') && !after.startsWith('\n\n')) suffix = '\n'
+        }
+        const insertion = `${prefix}${markdown}${suffix}`
+        view.dispatch({
+          changes: { from: selection.from, to: selection.to, insert: insertion },
+          selection: { anchor: selection.from + prefix.length + markdown.length },
+          scrollIntoView: true,
+          userEvent: 'input.paste',
+        })
       }
 
       function onDragOver(event) {
@@ -2443,6 +3684,11 @@ window.__ModuleLoader__.load({
               title,
               body: sent.body,
               tags: sent.tags,
+              pinned: !!ed.pinned,
+            }
+            if (ed.sourceSessionId) {
+              payload.sourceSessionId = ed.sourceSessionId
+              if (ed.sourceSessionTitle) payload.sourceSessionTitle = ed.sourceSessionTitle
             }
             if (!ed.isNew) {
               if (!force) {
@@ -2586,12 +3832,16 @@ window.__ModuleLoader__.load({
         setEditorLoading(true)
         setEditorError(null)
         try {
-          const result = await API.getNote(id)
+          const [result, annotationResult] = await Promise.all([
+            API.getNote(id),
+            API.getAnnotations(id).catch(() => ({ annotations: {} })),
+          ])
           if (loadSeqRef.current !== seq) return
           const note = { ...result.note, isNew: false }
           titleDirtyRef.current = false
           setEditor(note)
           setBaseline(snapshotOf(note))
+          setAnnotations((annotationResult && annotationResult.annotations) || {})
           setTagInput('')
           setImageError(null)
         } catch (error) {
@@ -2620,6 +3870,7 @@ window.__ModuleLoader__.load({
             titleDirtyRef.current = false
             setEditor(null)
             setBaseline(null)
+            setAnnotations({})
             setEditorError(null)
             setTagInput('')
             setImageError(null)
@@ -2637,6 +3888,7 @@ window.__ModuleLoader__.load({
           titleDirtyRef.current = false
           setEditor(null)
           setBaseline(null)
+          setAnnotations({})
           setEditorError(null)
           setTagInput('')
           setImageError(null)
@@ -2769,32 +4021,31 @@ window.__ModuleLoader__.load({
 
       function switchViewMode(next) {
         if (!editor || next === viewMode) return
-        if (next === 'preview') {
-          const view = cmRef.current
-          if (view) {
-            const sel = view.state.selection.main
-            markdownScrollRef.current = {
-              top: view.scrollDOM.scrollTop,
-              start: sel.from,
-              end: sel.to,
-            }
+        if (next === 'split' && containerWidth < 640) return
+        const view = cmRef.current
+        if (view) {
+          const sel = view.state.selection.main
+          markdownScrollRef.current = {
+            top: view.scrollDOM.scrollTop,
+            start: sel.from,
+            end: sel.to,
           }
-          setViewMode('preview')
-          return
         }
         const preview = previewRef.current
         if (preview) previewScrollRef.current = preview.scrollTop
-        setViewMode('markdown')
+        setViewMode(next)
+        if (next === 'preview') return
         window.requestAnimationFrame(() => {
-          const view = cmRef.current
-          if (!view) return
+          const nextView = cmRef.current
+          if (!nextView) return
           const saved = markdownScrollRef.current
-          const length = view.state.doc.length
+          const length = nextView.state.doc.length
           const anchor = saved.start !== null ? Math.max(0, Math.min(saved.start, length)) : length
           const head = saved.end !== null ? Math.max(anchor, Math.min(saved.end, length)) : anchor
-          view.focus()
-          view.dispatch({ selection: { anchor, head } })
-          view.scrollDOM.scrollTop = saved.top
+          nextView.focus()
+          nextView.dispatch({ selection: { anchor, head } })
+          nextView.scrollDOM.scrollTop = saved.top
+          if (next === 'split' && previewRef.current) previewRef.current.scrollTop = previewScrollRef.current
         })
       }
 
@@ -2861,6 +4112,10 @@ window.__ModuleLoader__.load({
           if (fileInputRef.current) fileInputRef.current.click()
           return true
         }
+        if (kind === 'symbols') {
+          openSymbolPanel()
+          return true
+        }
         if (kind === 'link') {
           openLinkDialog()
           return true
@@ -2920,7 +4175,14 @@ window.__ModuleLoader__.load({
         const target = event.target
         if (!target || target.tagName !== 'IMG') return
         previousFocusRef.current = document.activeElement
-        setPreviewImage({ src: target.currentSrc || target.src, alt: target.alt || t('imageAltDefault') })
+        const file = typeof target.getAttribute === 'function' ? (target.getAttribute('data-dn-file') || '') : ''
+        setPreviewImage({
+          src: target.currentSrc || target.src,
+          alt: target.alt || t('imageAltDefault'),
+          file,
+          width: target.naturalWidth || 0,
+          height: target.naturalHeight || 0,
+        })
       }
 
       const showEditor = !!(editor || editorLoading)
@@ -2936,8 +4198,11 @@ window.__ModuleLoader__.load({
         + `${sideHidden ? ' dn-side-collapsed' : ''}`
         + `${isFullscreen ? ' dn-fullscreen' : ''}`
       const isFiltered = !!activeTag || queryDebounced.length > 0
-      const previewHtml = editor && viewMode === 'preview' && editor.body.trim()
-        ? renderMarkdown(editor.body, editor.id, t('imageAltDefault'))
+      const previewHtml = editor && viewMode !== 'markdown' && editor.body.trim()
+        ? renderMarkdown(editor.body, editor.id, t('imageAltDefault'), {
+          annotations,
+          enableMark: !!appearance.highlightSyntax,
+        })
         : ''
       let statusText = ''
       let statusClass = 'dn-status-saved'
@@ -2955,7 +4220,9 @@ window.__ModuleLoader__.load({
           statusText = tr(t, 'savedAt', { time: formatClock(editor.updated) })
         }
       }
-      const overlayOpen = settingsOpen || !!previewImage || !!linkDialog
+      const overlayOpen = settingsOpen || !!previewImage || !!linkDialog || symbolPanel
+        || trashOpen || appearanceOpen || !!annotation
+      const appearanceStyle = appearanceCssVars(appearance)
 
       function resizeSideBy(delta) {
         setSideWidth((current) => toSideWidth(boundedSideWidth + delta))
@@ -2985,8 +4252,74 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dn-fmt-group' },
           h(FormatButton, { kind: 'codeblock', glyph: '</>', label: t('fmtCodeBlock'), className: 'dn-fmt-mono dn-fmt-optional', onFormat: runFormat }),
           h(FormatButton, { kind: 'link', glyph: '↗', label: t('fmtLink'), shortcut: 'Ctrl+K', onFormat: runFormat }),
+          h(FormatButton, { kind: 'symbols', glyph: 'Ω', label: t('fmtSymbols'), onFormat: runFormat }),
           h(FormatButton, { kind: 'image', glyph: null, label: t('fmtImage'), vector: h(Icon, { name: 'image', size: 14 }), onFormat: runFormat }),
           h(FormatButton, { kind: 'hr', glyph: '—', label: t('fmtHr'), className: 'dn-fmt-optional', onFormat: runFormat })))
+
+      const previewPane = editor
+        ? h('div', {
+          ref: previewRef,
+          className: 'dn-preview',
+          tabIndex: 0,
+          onPaste: onBodyPaste,
+          onClick: onPreviewClick,
+          role: 'region',
+          'aria-label': t('previewLabel'),
+        },
+        editor.body.trim()
+          ? h('div', { className: 'dn-markdown-body', dangerouslySetInnerHTML: { __html: previewHtml } })
+          : h('div', { className: 'dn-preview-empty' },
+            h('div', { className: 'dn-onboarding-icon' }, h(NavIcon, { size: 24 })),
+            h('strong', null, t('previewEmptyTitle')),
+            h('span', null, t('previewEmptyDesc')),
+            h('button', {
+              type: 'button',
+              className: 'dn-btn dn-btn-primary',
+              onClick: () => switchViewMode('markdown'),
+            }, t('startEditing'))))
+        : null
+
+      const editorPane = editor
+        ? h(MarkdownEditor, {
+          cmRef,
+          noteId: editor.id,
+          value: editor.body,
+          readOnly: deleting || uploading > 0,
+          placeholderText: t('bodyPlaceholder'),
+          ariaLabel: t('bodyPlaceholder'),
+          onChange: (nextBody) => patchEditor({ body: nextBody }),
+          onPaste: onBodyPaste,
+          onFormat: runFormat,
+          onDragOver,
+          onDrop,
+        })
+        : null
+
+      function appearanceRangeRow(labelKey, field, min, max, step, formatValue) {
+        const value = normalizeAppearance(appearance)[field]
+        return h('div', { key: field },
+          h('label', { className: 'dn-field-label', htmlFor: `dn-app-${field}` }, t(labelKey)),
+          h('div', { className: 'dn-range-row' },
+            h('input', {
+              id: `dn-app-${field}`,
+              type: 'range',
+              min,
+              max,
+              step,
+              value,
+              onChange: (event) => applyAppearancePatch({ [field]: Number(event.target.value) }),
+            }),
+            h('span', { className: 'dn-range-value' }, formatValue(value))))
+      }
+
+      const annotationDraftShape = annotation ? draftShapeToFinal(annotation.draft) : null
+      const annotationRenderData = annotation
+        ? {
+          width: annotation.width,
+          height: annotation.height,
+          shapes: annotationDraftShape ? [...annotation.shapes, annotationDraftShape] : annotation.shapes,
+        }
+        : null
 
       let content = null
 
@@ -3035,7 +4368,35 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'dn-btn dn-btn-primary', onClick: openSettings }, t('vaultSettings')))))
       } else {
         const tags = overview.tags || []
-        const notes = overview.notes || []
+        const rawNotes = overview.notes || []
+        let notes = rawNotes
+        if (sortMode === 'recent') {
+          notes = [...rawNotes].sort((a, b) => {
+            const pinDelta = Number(!!b.pinned) - Number(!!a.pinned)
+            if (pinDelta !== 0) return pinDelta
+            const indexA = recentIds.indexOf(a.id)
+            const indexB = recentIds.indexOf(b.id)
+            if (indexA !== indexB) {
+              if (indexA === -1) return 1
+              if (indexB === -1) return -1
+              return indexA - indexB
+            }
+            return Date.parse(b.updated || '') - Date.parse(a.updated || '')
+              || String(a.title).localeCompare(String(b.title))
+          })
+        }
+        const foreignNotes = overview.foreign || []
+        const highlight = (text) => {
+          const segments = highlightSegments(text, highlightTerms)
+          if (segments.length === 1 && !segments[0].match) return text
+          const nodes = []
+          for (let index = 0; index < segments.length; index += 1) {
+            const segment = segments[index]
+            if (segment.match) nodes.push(h('mark', { key: `m${index}` }, segment.text))
+            else nodes.push(segment.text)
+          }
+          return nodes
+        }
         content = h('div', { className: 'dn-main' },
           h('aside', {
             className: 'dn-side',
@@ -3055,6 +4416,19 @@ window.__ModuleLoader__.load({
                       'aria-label': t('listToggleHide'),
                     }, h(Icon, { name: 'sidebar', size: 15 }))
                     : null)),
+              h('div', { className: 'dn-sort-row' },
+                h('label', { className: 'dn-sort-label', htmlFor: 'dn-sort-select' }, t('sortLabel')),
+                h('select', {
+                  id: 'dn-sort-select',
+                  className: 'dn-sort-select',
+                  value: sortMode,
+                  onChange: (event) => setSortMode(event.target.value),
+                  'aria-label': t('sortLabel'),
+                },
+                h('option', { value: 'updated' }, t('sortUpdated')),
+                h('option', { value: 'created' }, t('sortCreated')),
+                h('option', { value: 'title' }, t('sortTitle')),
+                h('option', { value: 'recent' }, t('sortRecent')))),
               h('input', {
                 className: 'dn-search-input',
                 type: 'search',
@@ -3097,9 +4471,10 @@ window.__ModuleLoader__.load({
                 disabled: busy,
                 'aria-current': editor && editor.id === note.id ? 'true' : undefined,
               },
-              h('div', { className: 'dn-note-title' }, note.title || t('newNoteDraft')),
-              note.excerpt ? h('div', { className: 'dn-note-excerpt' }, note.excerpt) : null,
+              h('div', { className: 'dn-note-title' }, highlight(note.title || t('newNoteDraft'))),
+              note.excerpt ? h('div', { className: 'dn-note-excerpt' }, highlight(note.excerpt)) : null,
               h('div', { className: 'dn-note-meta' },
+                note.pinned ? h('span', { className: 'dn-note-pin', title: t('pinnedBadge') }, h(Icon, { name: 'pin', size: 11 })) : null,
                 h('span', null, formatStamp(note.updated)),
                 (note.tags || []).slice(0, 2).map((tag) => h('span', { key: tag, className: 'dn-mini-tag' }, tag)),
                 (note.tags || []).length > 2
@@ -3122,6 +4497,25 @@ window.__ModuleLoader__.load({
                       }, t('clearFilters')))
                       : null))
                 : null),
+              foreignNotes.length > 0
+                ? h('section', { className: 'dn-foreign-section' },
+                  h('div', { className: 'dn-foreign-heading' },
+                    h('span', null, t('foreignSection')),
+                    h('span', null, tr(t, 'foreignCount', { count: overview.foreignTotal ?? foreignNotes.length }))),
+                  foreignNotes.map((item) => h('button', {
+                    key: `foreign:${item.file}`,
+                    type: 'button',
+                    className: `dn-foreign-item${foreignNote && foreignNote.file === item.file ? ' dn-selected' : ''}`,
+                    disabled: busy || importing,
+                    title: item.file,
+                    onClick: () => { void openForeignNote(item.file) },
+                  },
+                  h('div', { className: 'dn-note-title' }, highlight(item.title || item.file)),
+                  item.excerpt ? h('div', { className: 'dn-note-excerpt' }, highlight(item.excerpt)) : null,
+                  h('div', { className: 'dn-note-meta' },
+                    h('span', null, formatStamp(item.updated)),
+                    h('span', { className: 'dn-foreign-badge' }, t('foreignBadge'))))))
+                : null,
             (overview.warnings && overview.warnings.length > 0)
               ? h('details', { className: 'dn-warning' },
                 h('summary', null, tr(t, 'warnings', { count: overview.warnings.length })),
@@ -3176,6 +4570,48 @@ window.__ModuleLoader__.load({
             editorLoading
               ? h('div', { className: 'dn-center' },
                 h('div', { className: 'dn-centered-message' }, h(Spinner, { size: 14 }), ' ', t('loadingNote')))
+              : !editor && foreignNote
+                ? h('div', { className: 'dn-foreign-view' },
+                  h('div', { className: 'dn-foreign-head' },
+                    h('h2', { className: 'dn-foreign-title' }, foreignNote.title || foreignNote.file),
+                    h('span', { className: 'dn-foreign-badge' }, t('foreignBadge')),
+                    h('div', { className: 'dn-grow' }),
+                    h('button', {
+                      type: 'button',
+                      className: 'dn-btn dn-btn-ghost',
+                      onClick: closeForeignNote,
+                    }, `× ${t('closeForeign')}`)),
+                  h('div', { className: 'dn-foreign-meta' },
+                    tr(t, 'foreignFileLabel', { name: foreignNote.file }),
+                    ' · ',
+                    tr(t, 'updatedAt', { time: formatStamp(foreignNote.updated) }),
+                    ' · ',
+                    `${foreignNote.size ?? 0} B`),
+                  h('div', { className: 'dn-foreign-hint' }, t('foreignReadonlyHint')),
+                  h('div', { className: 'dn-foreign-actions' },
+                    h('button', {
+                      type: 'button',
+                      className: 'dn-btn dn-btn-primary',
+                      onClick: () => { void importForeignNote('copy') },
+                      disabled: importing || busy,
+                    }, importing ? t('saving') : t('importCopy')),
+                    h('button', {
+                      type: 'button',
+                      className: 'dn-btn',
+                      onClick: () => { void importForeignNote('adopt') },
+                      disabled: importing || busy,
+                    }, t('importAdopt'))),
+                  h('div', { className: 'dn-foreign-body' },
+                    foreignNote.body && foreignNote.body.trim()
+                      ? h('div', {
+                        className: 'dn-markdown-body',
+                        dangerouslySetInnerHTML: {
+                          __html: renderMarkdown(foreignNote.body, '', t('imageAltDefault'), {
+                            enableMark: !!appearance.highlightSyntax,
+                          }),
+                        },
+                      })
+                      : h('div', { className: 'dn-trash-empty' }, t('foreignEmpty'))))
               : editor
                 ? h('div', {
                   className: 'dn-editor-inner',
@@ -3196,6 +4632,14 @@ window.__ModuleLoader__.load({
                       'aria-pressed': viewMode === 'preview',
                       disabled: busy,
                     }, t('modePreview')),
+                    h('button', {
+                      type: 'button',
+                      className: `dn-mode-btn${viewMode === 'split' ? ' dn-active' : ''}`,
+                      onClick: () => switchViewMode('split'),
+                      'aria-pressed': viewMode === 'split',
+                      disabled: busy || !splitAvailable,
+                      title: splitAvailable ? undefined : t('splitUnavailable'),
+                    }, t('modeSplit')),
                     h('button', {
                       type: 'button',
                       className: `dn-mode-btn${viewMode === 'markdown' ? ' dn-active' : ''}`,
@@ -3260,8 +4704,35 @@ window.__ModuleLoader__.load({
                 }),
                 h('div', { className: 'dn-meta' },
                   h('span', { className: statusClass, role: 'status' }, statusText),
+                  h('button', {
+                    type: 'button',
+                    className: 'dn-icon-btn',
+                    title: editor.pinned ? t('unpinNote') : t('pinNote'),
+                    'aria-label': editor.pinned ? t('unpinNote') : t('pinNote'),
+                    'aria-pressed': !!editor.pinned,
+                    onClick: () => patchEditor({ pinned: !editor.pinned }),
+                    disabled: uploading > 0 || deleting,
+                    style: editor.pinned ? { color: 'var(--dn-accent)' } : undefined,
+                  }, h(Icon, { name: 'pin', size: 13 })),
+                  h('button', {
+                    type: 'button',
+                    className: 'dn-icon-btn',
+                    title: outlineAvailable ? (outlineOpen ? t('outlineHide') : t('outlineShow')) : t('outlineUnavailable'),
+                    'aria-label': outlineAvailable ? (outlineOpen ? t('outlineHide') : t('outlineShow')) : t('outlineUnavailable'),
+                    'aria-pressed': !!(outlineOpen && outlineAvailable),
+                    onClick: toggleOutline,
+                    disabled: !outlineAvailable,
+                  }, h(Icon, { name: 'outline', size: 14 })),
                   editor.updated ? h('span', null, tr(t, 'updatedAt', { time: formatStamp(editor.updated) })) : null,
-                  editor.filename ? h('span', { className: 'dn-filename', title: editor.filename }, tr(t, 'filenameLabel', { name: editor.filename })) : null),
+                  editor.filename ? h('span', { className: 'dn-filename', title: editor.filename }, tr(t, 'filenameLabel', { name: editor.filename })) : null,
+                  editor.sourceSessionId
+                    ? h('button', {
+                      type: 'button',
+                      className: 'dn-btn dn-btn-ghost dn-source-btn',
+                      title: tr(t, 'backToSourceTitle', { title: editor.sourceSessionTitle || editor.sourceSessionId }),
+                      onClick: () => openSourceSession(editor.sourceSessionId),
+                    }, `↩ ${t('backToSource')}`)
+                    : null),
                 editorError ? h('div', { className: 'dn-banner dn-banner-error', role: 'alert' },
                   h('span', { className: 'dn-grow' }, editorError.message),
                   editorError.code === 'conflict'
@@ -3302,41 +4773,28 @@ window.__ModuleLoader__.load({
                   h('datalist', { id: 'dn-tag-suggestions' },
                     (overview.tags || []).map((tag) => h('option', { key: tag.name, value: tag.name })))),
                 imageError ? h('div', { className: 'dn-banner dn-banner-error', role: 'alert' }, imageError) : null,
-                viewMode === 'markdown' ? formatBar : null,
-                viewMode === 'preview'
-                  ? h('div', {
-                    ref: previewRef,
-                    className: 'dn-preview',
-                    tabIndex: 0,
-                    onPaste: onBodyPaste,
-                    onClick: onPreviewClick,
-                    role: 'region',
-                    'aria-label': t('previewLabel'),
-                  },
-                  editor.body.trim()
-                    ? h('div', { className: 'dn-markdown-body', dangerouslySetInnerHTML: { __html: previewHtml } })
-                    : h('div', { className: 'dn-preview-empty' },
-                      h('div', { className: 'dn-onboarding-icon' }, h(NavIcon, { size: 24 })),
-                      h('strong', null, t('previewEmptyTitle')),
-                      h('span', null, t('previewEmptyDesc')),
-                      h('button', {
-                        type: 'button',
-                        className: 'dn-btn dn-btn-primary',
-                        onClick: () => switchViewMode('markdown'),
-                      }, t('startEditing'))))
-                  : h(MarkdownEditor, {
-                    cmRef,
-                    noteId: editor.id,
-                    value: editor.body,
-                    readOnly: deleting || uploading > 0,
-                    placeholderText: t('bodyPlaceholder'),
-                    ariaLabel: t('bodyPlaceholder'),
-                    onChange: (nextBody) => patchEditor({ body: nextBody }),
-                    onPaste: onBodyPaste,
-                    onFormat: runFormat,
-                    onDragOver,
-                    onDrop,
-                  }))
+                viewMode !== 'preview' ? formatBar : null,
+                h('div', { className: 'dn-editor-body' },
+                  h('div', { className: 'dn-editor-main' },
+                    viewMode === 'split'
+                      ? h('div', { className: 'dn-editor-split' },
+                        h('div', { className: 'dn-split-pane dn-split-editor' }, editorPane),
+                        h('div', { className: 'dn-split-pane dn-split-preview' }, previewPane))
+                      : viewMode === 'preview' ? previewPane : editorPane),
+                  outlineOpen && outlineAvailable
+                    ? h('aside', { className: 'dn-outline', role: 'navigation', 'aria-label': t('outlineNav') },
+                      h('div', { className: 'dn-outline-title' }, t('outline')),
+                      outlineItems.length > 0
+                        ? outlineItems.map((item) => h('button', {
+                          key: `h-${item.index}`,
+                          type: 'button',
+                          className: 'dn-outline-item',
+                          style: { paddingLeft: `${4 + (item.level - 1) * 10}px` },
+                          title: item.text,
+                          onClick: () => jumpToOutline(item),
+                        }, item.text))
+                        : h('div', { className: 'dn-outline-empty' }, t('outlineEmpty')))
+                    : null))
                 : h('div', { className: 'dn-center dn-empty-editor' },
                   h('div', { className: 'dn-onboarding-icon' }, h(NavIcon, { size: 26 })),
                   h('h2', null, t('emptyEditorTitle')),
@@ -3346,7 +4804,7 @@ window.__ModuleLoader__.load({
 
       return h(React.Fragment, null,
         h('style', null, CSS),
-        h('div', { ref: rootRef, className: rootClass, 'data-dsh-notes': 'workbench' },
+        h('div', { ref: rootRef, className: rootClass, style: appearanceStyle, 'data-dsh-notes': 'workbench' },
           overview && overview.configured
             ? h('header', { ref: headerRef, className: 'dn-topbar', inert: overlayOpen ? true : undefined },
               h('div', { className: 'dn-topbar-left' },
@@ -3361,6 +4819,21 @@ window.__ModuleLoader__.load({
                   }, h(Icon, { name: 'sidebar', size: 16 }))
                   : null),
               h('div', { className: 'dn-topbar-spacer' }),
+              h('button', {
+                type: 'button',
+                className: 'dn-icon-btn',
+                onClick: () => { void openTrash() },
+                disabled: busy,
+                title: t('trash'),
+                'aria-label': t('trash'),
+              }, h(Icon, { name: 'trash', size: 16 })),
+              h('button', {
+                type: 'button',
+                className: 'dn-icon-btn',
+                onClick: openAppearance,
+                title: t('appearanceSettings'),
+                'aria-label': t('appearanceSettings'),
+              }, h(Icon, { name: 'palette', size: 16 })),
               h('button', {
                 type: 'button',
                 className: 'dn-icon-btn',
@@ -3426,7 +4899,15 @@ window.__ModuleLoader__.load({
           }, h('div', { ref: dialogRef, className: 'dn-image-preview', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('previewImage') },
             h('div', { className: 'dn-image-preview-head' },
               h('span', null, previewImage.alt || t('imageAltDefault')),
-              h('button', { type: 'button', className: 'dn-btn dn-btn-ghost', onClick: () => setPreviewImage(null), 'aria-label': t('close') }, '×')),
+              h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
+                previewImage.file
+                  ? h('button', {
+                    type: 'button',
+                    className: 'dn-btn',
+                    onClick: () => openAnnotationForImage(previewImage),
+                  }, t('annotationButton'))
+                  : null,
+                h('button', { type: 'button', className: 'dn-btn dn-btn-ghost', onClick: () => setPreviewImage(null), 'aria-label': t('close') }, '×'))),
             h('img', { src: previewImage.src, alt: previewImage.alt || t('imageAltDefault') })))
           : null,
         linkDialog
@@ -3467,6 +4948,243 @@ window.__ModuleLoader__.load({
               h('div', { className: 'dn-modal-actions' },
                 h('button', { type: 'button', className: 'dn-btn dn-btn-ghost', onClick: () => setLinkDialog(null) }, t('cancel')),
                 h('button', { type: 'submit', className: 'dn-btn dn-btn-primary' }, t('linkInsert'))))))
+          : null,
+        trashOpen
+          ? h('div', {
+            className: 'dn-modal-backdrop',
+            onClick: (event) => {
+              if (event.target === event.currentTarget && !trashLoading) setTrashOpen(false)
+            },
+          }, h('div', { ref: dialogRef, className: 'dn-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('trashTitle') },
+            h('div', { className: 'dn-modal-head' },
+              h('h2', null, t('trashTitle')),
+              h('button', {
+                type: 'button',
+                className: 'dn-btn dn-btn-ghost',
+                onClick: () => setTrashOpen(false),
+                disabled: trashLoading,
+                'aria-label': t('close'),
+              }, '×')),
+            trashLoading && trashItems.length === 0
+              ? h('div', { className: 'dn-trash-empty' }, h(Spinner, { size: 14 }), ' ', t('loading'))
+              : trashItems.length === 0
+                ? h('div', { className: 'dn-trash-empty' }, t('trashEmpty'))
+                : h('div', { className: 'dn-trash-list' },
+                  trashItems.map((item) => h('div', { className: 'dn-trash-item', key: item.trashId },
+                    h('div', { className: 'dn-trash-main' },
+                      h('div', { className: 'dn-trash-title' }, item.title || item.filename || item.id),
+                      h('div', { className: 'dn-trash-meta' },
+                        tr(t, 'trashDeletedAt', { time: formatStamp(item.deletedAt) }),
+                        item.filename ? ` · ${item.filename}` : ''),
+                      item.excerpt ? h('div', { className: 'dn-trash-meta' }, item.excerpt) : null),
+                    h('div', { className: 'dn-trash-actions' },
+                      h('button', {
+                        type: 'button',
+                        className: 'dn-btn',
+                        disabled: trashLoading,
+                        onClick: () => { void restoreTrashItem(item.trashId) },
+                      }, t('trashRestore')),
+                      h('button', {
+                        type: 'button',
+                        className: 'dn-btn dn-btn-danger',
+                        disabled: trashLoading,
+                        onClick: () => { void purgeTrashItem(item.trashId) },
+                      }, t('trashPurge')))))),
+            h('div', { className: 'dn-modal-actions' },
+              h('button', {
+                type: 'button',
+                className: 'dn-btn dn-btn-ghost',
+                onClick: () => setTrashOpen(false),
+                disabled: trashLoading,
+              }, t('close')))))
+          : null,
+        symbolPanel
+          ? h('div', {
+            className: 'dn-modal-backdrop',
+            onClick: (event) => { if (event.target === event.currentTarget) setSymbolPanel(false) },
+          }, h('div', { ref: dialogRef, className: 'dn-modal dn-symbol-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('symbolDialogTitle') },
+            h('div', { className: 'dn-modal-head' },
+              h('h2', null, t('symbolDialogTitle')),
+              h('button', { type: 'button', className: 'dn-btn dn-btn-ghost', onClick: () => setSymbolPanel(false), 'aria-label': t('close') }, '×')),
+            h('p', { className: 'dn-symbol-hint' }, t('symbolHint')),
+            recentSymbols.length > 0
+              ? h('div', null,
+                h('div', { className: 'dn-symbol-section-title' }, t('symbolRecent')),
+                h('div', { className: 'dn-symbol-grid' },
+                  recentSymbols.map((symbol) => h('button', {
+                    key: `recent:${symbol}`,
+                    type: 'button',
+                    className: 'dn-symbol-btn',
+                    'aria-label': `${t('symbolRecent')}: ${symbol}`,
+                    onClick: () => insertSymbol(symbol),
+                  }, symbol))))
+              : null,
+            SYMBOL_GROUPS.map((group) => h('div', { key: group.key },
+              h('div', { className: 'dn-symbol-section-title' }, t(group.key)),
+              h('div', { className: 'dn-symbol-grid' },
+                group.symbols.map((symbol) => h('button', {
+                  key: symbol,
+                  type: 'button',
+                  className: 'dn-symbol-btn',
+                  'aria-label': `${t(group.key)}: ${symbol}`,
+                  onClick: () => insertSymbol(symbol),
+                }, symbol)))))))
+          : null,
+        appearanceOpen
+          ? h('div', {
+            className: 'dn-modal-backdrop',
+            onClick: (event) => { if (event.target === event.currentTarget) setAppearanceOpen(false) },
+          }, h('div', { ref: dialogRef, className: 'dn-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('appearanceTitle') },
+            h('div', { className: 'dn-modal-head' },
+              h('h2', null, t('appearanceTitle')),
+              h('button', { type: 'button', className: 'dn-btn dn-btn-ghost', onClick: () => setAppearanceOpen(false), 'aria-label': t('close') }, '×')),
+            h('p', { className: 'dn-hint', style: { marginTop: 0 } }, t('appearanceHint')),
+            h('div', { className: 'dn-appearance-section' },
+              h('div', null,
+                h('span', { className: 'dn-field-label' }, t('appearanceBackground')),
+                h('div', { className: 'dn-bg-swatches' },
+                  h('button', {
+                    type: 'button',
+                    className: `dn-bg-swatch${appearance.background === 'default' ? ' dn-active' : ''}`,
+                    onClick: () => applyAppearancePatch({ background: 'default' }),
+                  }, h('span', { className: 'dn-bg-dot', style: { background: 'linear-gradient(135deg, #ffffff 50%, #222222 50%)' } }), t('appearanceBgDefault')),
+                  APPEARANCE_BACKGROUNDS.map((preset) => h('button', {
+                    key: preset.id,
+                    type: 'button',
+                    className: `dn-bg-swatch${appearance.background === preset.color ? ' dn-active' : ''}`,
+                    onClick: () => applyAppearancePatch({ background: preset.color }),
+                  }, h('span', { className: 'dn-bg-dot', style: { background: preset.color } }), t(APPEARANCE_BG_LABEL_KEYS[preset.id] || preset.id))))),
+              h('div', { className: 'dn-range-row' },
+                h('label', { className: 'dn-field-label', htmlFor: 'dn-app-custom-bg', style: { marginBottom: 0 } }, t('appearanceCustomColor')),
+                h('input', {
+                  id: 'dn-app-custom-bg',
+                  className: 'dn-color-input',
+                  type: 'color',
+                  value: /^#[0-9a-fA-F]{6}$/.test(appearance.background) ? appearance.background : '#f6f0e0',
+                  onChange: (event) => applyAppearancePatch({ background: event.target.value }),
+                }))),
+            h('div', { className: 'dn-appearance-section' },
+              appearanceRangeRow('appearanceFontSize', 'previewFontSize', 12, 22, 1, (value) => `${value}px`),
+              appearanceRangeRow('appearanceEditorFontSize', 'editorFontSize', 11, 22, 1, (value) => `${value}px`),
+              appearanceRangeRow('appearanceLineHeight', 'lineHeight', 1.4, 2.3, 0.05, (value) => String(value)),
+              appearanceRangeRow('appearanceContentWidth', 'contentWidth', 600, 1800, 20, (value) => `${value}px`),
+              h('label', { className: 'dn-check-row' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: !!appearance.highlightSyntax,
+                  onChange: (event) => applyAppearancePatch({ highlightSyntax: event.target.checked }),
+                }),
+                t('appearanceHighlight'))),
+            h('div', { className: 'dn-modal-actions' },
+              h('button', {
+                type: 'button',
+                className: 'dn-btn dn-btn-ghost',
+                onClick: () => applyAppearancePatch(DEFAULT_APPEARANCE),
+              }, t('appearanceReset')),
+              h('button', {
+                type: 'button',
+                className: 'dn-btn dn-btn-primary',
+                onClick: () => setAppearanceOpen(false),
+              }, t('close')))))
+          : null,
+        annotation
+          ? h('div', {
+            className: 'dn-modal-backdrop',
+            onClick: (event) => {
+              if (event.target === event.currentTarget && !annotation.busy) requestCloseAnnotation()
+            },
+          }, h('div', { ref: dialogRef, className: 'dn-annotation-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('annotationTitle') },
+            h('div', { className: 'dn-annotation-head' },
+              h('h2', null, `${t('annotationTitle')} · ${annotation.file}`),
+              h('button', {
+                type: 'button',
+                className: 'dn-btn dn-btn-ghost',
+                onClick: requestCloseAnnotation,
+                disabled: annotation.busy,
+                'aria-label': t('close'),
+              }, '×')),
+            h('div', { className: 'dn-annotation-tools' },
+              ANNOTATION_TOOL_DEFS.map((definition) => h('button', {
+                key: definition.id,
+                type: 'button',
+                className: `dn-annotation-tool${annotation.tool === definition.id ? ' dn-active' : ''}`,
+                'aria-pressed': annotation.tool === definition.id,
+                'aria-label': t(definition.labelKey),
+                disabled: annotation.busy,
+                onClick: () => setAnnotation((previous) => (previous ? { ...previous, tool: definition.id, draft: null } : previous)),
+              }, `${definition.glyph} ${t(definition.labelKey)}`)),
+              h('span', { className: 'dn-grow' }),
+              ANNOTATION_COLORS.map((color) => h('button', {
+                key: color,
+                type: 'button',
+                className: `dn-color-swatch${annotation.color === color ? ' dn-active' : ''}`,
+                style: { background: color },
+                title: `${t('annotationColor')} ${color}`,
+                'aria-label': `${t('annotationColor')} ${color}`,
+                'aria-pressed': annotation.color === color,
+                onClick: () => setAnnotation((previous) => (previous ? { ...previous, color } : previous)),
+              })),
+              h('label', { className: 'dn-field-label', style: { margin: 0, fontWeight: 400 } }, t('annotationStroke')),
+              h('input', {
+                type: 'range',
+                min: 1,
+                max: 8,
+                step: 1,
+                value: annotation.strokeWidth,
+                'aria-label': t('annotationStroke'),
+                onChange: (event) => setAnnotation((previous) => (previous ? { ...previous, strokeWidth: Number(event.target.value) } : previous)),
+              }),
+              h('span', { className: 'dn-range-value' }, `${annotation.strokeWidth}px`)),
+            h('div', { className: 'dn-annotation-stage' },
+              h('div', { className: 'dn-annotation-wrap' },
+                h('img', { src: annotation.src, alt: annotation.alt || t('imageAltDefault'), draggable: false }),
+                h('svg', {
+                  className: 'dn-annotation-edit-svg',
+                  viewBox: `0 0 ${annotation.width} ${annotation.height}`,
+                  preserveAspectRatio: 'none',
+                  onPointerDown: annotationPointerDown,
+                  onPointerMove: annotationPointerMove,
+                  onPointerUp: annotationPointerUp,
+                  onPointerCancel: annotationPointerUp,
+                  dangerouslySetInnerHTML: { __html: annotationSvgInner(annotationRenderData) },
+                }))),
+            annotation.error
+              ? h('div', { className: 'dn-banner dn-banner-error', role: 'alert' }, annotation.error)
+              : null,
+            h('div', { className: 'dn-annotation-footer' },
+              h('span', { className: 'dn-annotation-hint' },
+                annotation.shapes.length > 0 ? t('annotationHint') : t('annotationEmpty')),
+              h('button', {
+                type: 'button',
+                className: 'dn-btn',
+                disabled: annotation.busy || annotation.shapes.length === 0,
+                onClick: annotationUndo,
+              }, t('annotationUndo')),
+              h('button', {
+                type: 'button',
+                className: 'dn-btn',
+                disabled: annotation.busy || annotation.shapes.length === 0,
+                onClick: annotationClear,
+              }, t('annotationClear')),
+              h('button', {
+                type: 'button',
+                className: 'dn-btn',
+                disabled: annotation.busy,
+                onClick: () => { void bakeAnnotation() },
+                title: t('annotationBakeHint'),
+              }, annotation.busy ? t('annotationBaking') : t('annotationBake')),
+              h('button', {
+                type: 'button',
+                className: 'dn-btn',
+                disabled: annotation.busy,
+                onClick: requestCloseAnnotation,
+              }, t('cancel')),
+              h('button', {
+                type: 'button',
+                className: 'dn-btn dn-btn-primary',
+                disabled: annotation.busy,
+                onClick: () => { void saveAnnotation() },
+              }, annotation.busy ? t('annotationBaking') : t('annotationSave')))))
           : null)
     }
 
@@ -3493,6 +5211,14 @@ window.__ModuleLoader__.load({
         return uiWorkspace.pickDirectory()
       }
 
+      const openSessionById = (sessionId) => {
+        const uiWorkspace = typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : undefined
+        if (!uiWorkspace || typeof uiWorkspace.openSession !== 'function') {
+          throw new Error('uiWorkspace.openSession is unavailable')
+        }
+        return uiWorkspace.openSession(sessionId)
+      }
+
       ctx.effect(() => ctx.sidebarRightTabs.register({
         id: TAB_ID,
         kind: PANEL_ID,
@@ -3513,6 +5239,7 @@ window.__ModuleLoader__.load({
         locale: NS,
         inject: () => ({
           pickDirectory,
+          openSession: openSessionById,
           setFullscreen: (next) => {
             try {
               if (next) ctx.sidebarRight.enterFullscreen()
@@ -3539,6 +5266,26 @@ window.__ModuleLoader__.load({
           }
         }
       }
+
+      const saveExcerpt = (payload) => {
+        const text = payload && typeof payload.text === 'string' ? payload.text : ''
+        if (!text.trim()) return false
+        excerptBus.publish({
+          text,
+          sessionId: payload.sessionId,
+          sessionTitle: payload.sessionTitle || '',
+        })
+        openNotes()
+        return true
+      }
+
+      ctx.slots.inject('conversation.chat.selection-actions', () => ctx.slots.register({
+        name: 'conversation.chat.selection-actions',
+        id: 'dsh-notes-workbench:excerpt',
+        order: 40,
+        locale: NS,
+        inject: () => ({ saveExcerpt }),
+      }, SelectionExcerptAction))
 
       ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
         name: 'conversation.session.header.actions',
@@ -3600,6 +5347,8 @@ window.__ModuleLoader__.load({
       __test: {
         zh, en, insertMarkdownBlock, findImages, parseMarkdownImageInput, parseHttpImageUrl,
         resolvePreviewImageSrc, renderMarkdown, snapshotOf, snapshotMatches, NotesWorkbench,
+        SelectionExcerptAction, excerptBus, turndownMarkdown, insideFencedCode,
+        annotationSvgInner, annotatedImageHtml, normalizeAnnotations,
       },
     }
   },

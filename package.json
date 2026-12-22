@@ -1,7 +1,7 @@
 {
   "name": "dsh-notes-workbench",
-  "version": "0.2.0",
-  "description": "A right-sidebar local Markdown notes workbench inside DSH: a CodeMirror editor with formatting tools and shortcuts, auto-save, a resizable side-by-side layout with fullscreen, images, tags and search.",
+  "version": "0.3.0",
+  "description": "A local Markdown notes workbench inside DSH: CodeMirror editor with formatting and shortcuts, autosave, resizable split layout, Markdown import/adoption, recycle bin, appearance settings, image annotations and conversation excerpts.",
   "icon": "./icon.svg",
   "license": "MIT",
   "author": "tao-legend",
@@ -67,7 +67,7 @@
   },
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
-    "test": "npm run build:client && node tests/editor.test.mjs && node tests/store.test.mjs && node tests/client.test.mjs && node tests/host-routes.test.mjs",
+    "test": "npm run build:client && node tests/editor.test.mjs && node tests/ui-utils.test.mjs && node tests/features.test.mjs && node tests/store.test.mjs && node tests/client.test.mjs && node tests/host-routes.test.mjs",
     "check": "node --check index.js && node --check lib/store.js && node --check src/client.js && npm test",
     "prepack": "npm run build:client"
   },
@@ -80,6 +80,9 @@
     "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
     "esbuild": "^0.28.2",
-    "markdown-it": "^15.1.0"
+    "markdown-it": "^15.1.0",
+    "markdown-it-mark": "^4.0.0",
+    "turndown": "^7.2.5",
+    "turndown-plugin-gfm": "^1.0.2"
   }
 }

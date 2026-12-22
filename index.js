@@ -95,28 +95,35 @@ export function apply(ctx) {
         configured: false,
         vaultPath: '',
         notes: [],
+        foreign: [],
+        foreignTotal: 0,
         tags: [],
         total: 0,
         matching: 0,
         warnings: [],
+        appearance: store.getAppearance(),
       })
     }
     try {
       const data = await store.list({
         q: params.get('q') ?? '',
         tag: params.get('tag') ?? '',
+        sort: params.get('sort') ?? '',
       })
-      return success({ configured: true, vaultPath, ...data })
+      return success({ configured: true, vaultPath, appearance: store.getAppearance(), ...data })
     } catch (error) {
       if (error instanceof NotesError && (error.code === 'vault-missing' || error.code === 'vault-read-failed')) {
         return success({
           configured: true,
           vaultPath,
           notes: [],
+          foreign: [],
+          foreignTotal: 0,
           tags: [],
           total: 0,
           matching: 0,
           warnings: [],
+          appearance: store.getAppearance(),
           vaultError: error.message,
         })
       }
@@ -128,6 +135,12 @@ export function apply(ctx) {
     const body = await readJson(request)
     const vaultPath = await store.setVaultPath(body.vaultPath)
     return success({ vaultPath })
+  })
+
+  add('/appearance', ['POST'], async (request) => {
+    const body = await readJson(request)
+    const appearance = await store.setAppearance(body)
+    return success({ appearance })
   })
 
   add('/draft-id', ['POST'], async () => success({
@@ -151,6 +164,42 @@ export function apply(ctx) {
     const body = await readJson(request)
     const result = await store.deleteNote(body.id)
     return success(result)
+  })
+
+  add('/trash', ['GET'], async () => success({ items: await store.listTrash() }))
+
+  add('/trash-restore', ['POST'], async (request) => {
+    const body = await readJson(request)
+    return success(await store.restoreTrash(body.trashId))
+  })
+
+  add('/trash-purge', ['POST'], async (request) => {
+    const body = await readJson(request)
+    return success(await store.purgeTrash(body.trashId))
+  })
+
+  add('/foreign-note', ['GET'], async (request) => {
+    const file = query(request).get('file') ?? ''
+    return success({ file: await store.getForeignNote(file) })
+  })
+
+  add('/import-markdown', ['POST'], async (request) => {
+    const body = await readJson(request)
+    return success(await store.importForeignMarkdown(body.file, {
+      mode: body.mode,
+      expectedHash: body.expectedHash,
+    }))
+  })
+
+  add('/annotations-map', ['GET'], async (request) => {
+    const noteId = query(request).get('noteId') ?? ''
+    return success({ annotations: await store.getAnnotationsMap(noteId) })
+  })
+
+  add('/annotations-save', ['POST'], async (request) => {
+    const body = await readJson(request)
+    const annotations = await store.saveAnnotations(body.noteId, body.file, body.annotations)
+    return success({ annotations })
   })
 
   add('/upload-image', ['POST'], async (request) => {
@@ -188,7 +237,7 @@ export function apply(ctx) {
     })
   })
 
-  add('/health', ['GET'], async () => success({ version: '0.1.0' }))
+  add('/health', ['GET'], async () => success({ version: '0.3.0' }))
 
   ctx.inject(['connection'], (scope) => {
     const connection = scope.connection

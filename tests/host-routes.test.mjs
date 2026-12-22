@@ -221,3 +221,79 @@ test('host save route accepts a note with an empty body', async () => {
     assert.equal(overview.body.notes[0].excerpt, '')
   })
 })
+
+test('host routes expose appearance, foreign Markdown, trash and annotation APIs', async () => {
+  await withRoutes(async ({ post, json, call, vault }) => {
+    await post('/settings', { vaultPath: vault })
+
+    const appearance = await post('/appearance', {
+      background: '#1a1d21', previewFontSize: 18, editorFontSize: 15,
+      lineHeight: 1.9, contentWidth: 900, highlightSyntax: false,
+    })
+    assert.equal(appearance.status, 200)
+    assert.equal(appearance.body.appearance.background, '#1a1d21')
+    assert.equal((await json('/overview')).body.appearance.previewFontSize, 18)
+
+    await fsp.writeFile(path.join(vault, 'plain.md'), '# Plain\n\nbody filter-me', 'utf8')
+    const overview = await json('/overview?q=filter-me')
+    assert.equal(overview.body.foreign.length, 1)
+    assert.equal(overview.body.foreign[0].file, 'plain.md')
+    const preview = await json('/foreign-note?file=plain.md')
+    assert.match(preview.body.file.body, /body filter-me/)
+    assert.match(preview.body.file.hash, /^[0-9a-f]{64}$/)
+    const imported = await post('/import-markdown', {
+      file: 'plain.md', mode: 'copy', expectedHash: preview.body.file.hash,
+    })
+    assert.equal(imported.status, 200)
+    assert.equal(imported.body.note.title, 'Plain')
+    assert.equal((await json('/overview')).body.foreign.length, 1, 'copy import keeps the original file')
+    const badForeign = await json('/foreign-note?file=..%2Fsettings.json')
+    assert.equal(badForeign.status, 400)
+
+    const draft = await post('/draft-id', {})
+    const id = draft.body.id
+    const uploadResponse = await call(`/upload-image?noteId=${encodeURIComponent(id)}&name=pic.png`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/png' },
+      body: PNG,
+    })
+    const uploaded = await uploadResponse.json()
+    const created = await post('/save', {
+      mode: 'create', id, title: 'API 测试笔记', body: `![pic](${uploaded.asset.path})`, tags: [],
+    })
+    assert.equal(created.status, 200)
+    const file = uploaded.asset.filename
+    const annotations = {
+      width: 100, height: 80,
+      shapes: [{ type: 'rect', x: 0.1, y: 0.1, w: 0.2, h: 0.2, color: '#ff3b30', strokeWidth: 3 }],
+    }
+    const savedAnnotations = await post('/annotations-save', { noteId: id, file, annotations })
+    assert.equal(savedAnnotations.status, 200)
+    assert.equal(savedAnnotations.body.annotations.shapes.length, 1)
+    const annotationMap = await json(`/annotations-map?noteId=${encodeURIComponent(id)}`)
+    assert.equal(annotationMap.body.annotations[file].shapes[0].type, 'rect')
+    const badAnnotations = await post('/annotations-save', { noteId: id, file, annotations: { width: 0, height: 1, shapes: [] } })
+    assert.equal(badAnnotations.status, 400)
+
+    const removed = await post('/delete', { id })
+    assert.equal(removed.status, 200)
+    assert.equal(removed.body.trashed, true)
+    const trash = await json('/trash')
+    assert.equal(trash.body.items.length, 1)
+    assert.equal(trash.body.items[0].id, id)
+    assert.equal(trash.body.items[0].hasAssets, true)
+    const restored = await post('/trash-restore', { trashId: removed.body.trashId })
+    assert.equal(restored.status, 200)
+    assert.equal(restored.body.note.id, id)
+    assert.equal((await json(`/note?id=${encodeURIComponent(id)}`)).status, 200)
+
+    const removedAgain = await post('/delete', { id })
+    const trashAgain = await json('/trash')
+    assert.equal(trashAgain.body.items.length, 1)
+    assert.equal(trashAgain.body.items[0].trashId, removedAgain.body.trashId)
+    const purged = await post('/trash-purge', { trashId: removedAgain.body.trashId })
+    assert.equal(purged.status, 200)
+    assert.equal(purged.body.removed, true)
+    assert.equal((await json('/trash')).body.items.length, 0)
+  })
+})

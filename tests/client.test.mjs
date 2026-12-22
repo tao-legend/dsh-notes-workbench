@@ -41,6 +41,7 @@ const plugin = definition.factory((id) => {
 const {
   zh, en, insertMarkdownBlock, findImages, parseMarkdownImageInput, parseHttpImageUrl,
   resolvePreviewImageSrc, renderMarkdown, snapshotOf, snapshotMatches, NotesWorkbench,
+  SelectionExcerptAction, excerptBus,
 } = plugin.__test
 
 const STATE_DEFAULTS = [
@@ -163,6 +164,10 @@ test('client apply registers a right-sidebar tab and a header action, not a main
   assert.equal(defs[0].guide.length, 1)
   assert.ok(registrations.has('sidebar.right.pane.tab'))
   assert.equal(registrations.get('sidebar.right.pane.tab')[0].key, 'dsh-notes-workbench:tab')
+  assert.ok(registrations.has('conversation.chat.selection-actions'))
+  const excerptSlot = registrations.get('conversation.chat.selection-actions')[0]
+  assert.equal(excerptSlot.id, 'dsh-notes-workbench:excerpt')
+  assert.equal(typeof excerptSlot.inject().saveExcerpt, 'function')
   assert.ok(!registrations.has('main'))
   assert.ok(!registrations.has('sidebar.panellist'))
   const header = registrations.get('conversation.session.header.actions')[0]
@@ -280,7 +285,7 @@ test('preview renders Markdown safely and resolves note-local images', () => {
     '![丢失的图](assets/n_other_123456/secret.png)',
   ].join('\n'), id, '图片')
 
-  assert.match(html, /<h1>标题<\/h1>/)
+  assert.match(html, /<h1[^>]*>标题<\/h1>/)
   assert.match(html, /<strong>重点<\/strong>/)
   assert.match(html, /<a href="https:\/\/example\.com"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/)
   assert.match(html, /<ul>/)
@@ -306,14 +311,14 @@ test('dirty snapshots compare text and tag order deterministically', () => {
 
 test('render smoke: loading, onboarding, and configured-empty views build without errors', () => {
   const loading = renderWorkbench({})
-  assert.equal(loading.stateIndex, 28)
+  assert.equal(loading.stateIndex, 43)
   assert.ok(collect(loading.tree, (node) => typeof node.text === 'string' && node.text.includes(zh.loading)).length > 0)
 
   const onboarding = renderWorkbench({
     0: { configured: false, vaultPath: '', notes: [], tags: [], total: 0, matching: 0, warnings: [] },
     2: false,
   })
-  assert.equal(onboarding.stateIndex, 28)
+  assert.equal(onboarding.stateIndex, 43)
   assert.ok(collect(onboarding.tree, (node) => node.text === zh.setupTitle).length === 1)
   assert.ok(collect(onboarding.tree, (node) => typeof node.text === 'string' && node.text.includes('Markdown + YAML front matter')).length > 0)
 
@@ -321,7 +326,7 @@ test('render smoke: loading, onboarding, and configured-empty views build withou
     0: { configured: true, vaultPath: 'D:\\notes', notes: [], tags: [], total: 0, matching: 0, warnings: [] },
     2: false,
   })
-  assert.equal(empty.stateIndex, 28)
+  assert.equal(empty.stateIndex, 43)
   assert.ok(collect(empty.tree, (node) => node.text === zh.emptyListTitle).length === 1)
   assert.ok(collect(empty.tree, (node) => node.text === zh.emptyEditorTitle).length === 1)
 })
@@ -355,13 +360,13 @@ test('render smoke: a note with tags and images, the settings dialog, and image 
   const { tree, stateIndex } = renderWorkbench({
     0: overview, 2: false, 7: editor, 8: snapshotOf(editor),
   })
-  assert.equal(stateIndex, 28)
+  assert.equal(stateIndex, 43)
   assert.ok(collect(tree, (node) => typeof node.text === 'string' && node.text.startsWith(zh.saved)).length === 1)
   assert.equal(collect(tree, (node) => node.type === 'textarea').length, 0)
   const previewHosts = collect(tree, (node) => node.props && node.props.dangerouslySetInnerHTML)
   assert.equal(previewHosts.length, 1)
   const previewHtml = previewHosts[0].props.dangerouslySetInnerHTML.__html
-  assert.match(previewHtml, /<h2>标题<\/h2>/)
+  assert.match(previewHtml, /<h2[^>]*>标题<\/h2>/)
   assert.match(previewHtml, /api\/dsh-notes\/asset\?noteId=n_test_123456&amp;file=image-1\.png/)
   const activeMode = collect(tree, (node) => node.type === 'button'
     && typeof node.props.className === 'string' && node.props.className.includes('dn-mode-btn')
@@ -372,7 +377,7 @@ test('render smoke: a note with tags and images, the settings dialog, and image 
   const editing = renderWorkbench({
     0: overview, 2: false, 7: editor, 8: snapshotOf(editor), 23: 'markdown',
   })
-  assert.equal(editing.stateIndex, 28)
+  assert.equal(editing.stateIndex, 43)
   assert.ok(collect(editing.tree, (node) => typeof node.type === 'function'
     && node.type.name === 'MarkdownEditor' && node.props.value === editor.body).length === 1)
   assert.equal(collect(editing.tree, (node) => node.type === 'textarea').length, 0)
@@ -384,7 +389,7 @@ test('render smoke: a note with tags and images, the settings dialog, and image 
     0: overview, 2: false, 7: editor, 8: snapshotOf(editor),
     18: true, 19: 'D:\\notes',
   })
-  assert.equal(withSettings.stateIndex, 28)
+  assert.equal(withSettings.stateIndex, 43)
   assert.ok(collect(withSettings.tree, (node) => node.props && node.props.role === 'dialog').length >= 1)
   assert.ok(collect(withSettings.tree, (node) => typeof node.type === 'function' && node.type.name === 'VaultFields').length === 1)
 
@@ -392,6 +397,78 @@ test('render smoke: a note with tags and images, the settings dialog, and image 
     0: overview, 2: false, 7: editor, 8: snapshotOf(editor),
     22: { src: 'https://example.com/pic.png', alt: '示意图' },
   })
-  assert.equal(withPreview.stateIndex, 28)
+  assert.equal(withPreview.stateIndex, 43)
   assert.ok(collect(withPreview.tree, (node) => node.type === 'img' && node.props.src === 'https://example.com/pic.png').length === 1)
+})
+
+test('pinned is part of the dirty snapshot', () => {
+  const editor = { title: 'T', body: 'B', tags: [], pinned: true }
+  const baseline = snapshotOf({ ...editor, pinned: false })
+  assert.equal(baseline.pinned, false)
+  assert.equal(snapshotMatches(editor, baseline), false)
+  assert.equal(snapshotMatches(editor, snapshotOf(editor)), true)
+})
+
+test('preview renders ==mark== only when enabled and overlays annotations safely', () => {
+  const marked = renderMarkdown('==高亮==', 'n_test_123456', '图片', { enableMark: true })
+  assert.match(marked, /<mark>高亮<\/mark>/)
+  const plain = renderMarkdown('==高亮==', 'n_test_123456', '图片')
+  assert.ok(!plain.includes('<mark>'))
+  assert.ok(plain.includes('==高亮=='))
+
+  const annotations = {
+    'image-1.png': {
+      width: 200, height: 100,
+      shapes: [
+        { type: 'rect', x: 0.1, y: 0.2, w: 0.3, h: 0.4, color: '#ff3b30', strokeWidth: 3 },
+        { type: 'text', x: 0.2, y: 0.2, text: '<b>note</b>', color: '#ffffff', fontSize: 16 },
+      ],
+    },
+  }
+  const html = renderMarkdown('![pic](assets/n_test_123456/image-1.png)', 'n_test_123456', '图片', { annotations })
+  assert.match(html, /<span class="dn-annotated" data-dn-file="image-1\.png">/)
+  assert.match(html, /<svg class="dn-annotation-overlay" viewBox="0 0 200 100"/)
+  assert.match(html, /<rect x="20\.0" y="20\.0"/)
+  assert.ok(html.includes('&lt;b&gt;note&lt;/b&gt;'))
+  assert.ok(!html.includes('<b>note</b>'))
+  assert.match(html, /data-dn-file="image-1\.png"/)
+})
+
+test('selection excerpt action hands the text, session id and title to the plugin', () => {
+  const calls = { saved: null, cleared: 0, dismissed: 0 }
+  const state = { byId: { s1: { displayTitle: '会话标题' } } }
+  const button = SelectionExcerptAction({
+    t: (key) => zh[key] ?? key,
+    sessionId: 's1',
+    readText: () => '第一行\n第二行',
+    clearSelection: () => { calls.cleared += 1 },
+    dismiss: () => { calls.dismissed += 1 },
+    useSessions: (selector) => selector(state),
+    saveExcerpt: (payload) => { calls.saved = payload; return true },
+  })
+  assert.equal(button.type, 'button')
+  assert.equal(button.children[0] ?? button.props.children, zh.excerptAdd)
+  button.props.onClick()
+  assert.deepEqual(calls.saved, { text: '第一行\n第二行', sessionId: 's1', sessionTitle: '会话标题' })
+  assert.equal(calls.cleared, 1)
+  assert.equal(calls.dismissed, 1)
+
+  // A refused save leaves the selection and pill untouched.
+  calls.cleared = 0
+  calls.dismissed = 0
+  const refused = SelectionExcerptAction({
+    t: (key) => zh[key] ?? key, sessionId: 's1', readText: () => 'x',
+    clearSelection: () => { calls.cleared += 1 }, dismiss: () => { calls.dismissed += 1 },
+    useSessions: (selector) => selector(state), saveExcerpt: () => false,
+  })
+  refused.props.onClick()
+  assert.equal(calls.cleared, 0)
+  assert.equal(calls.dismissed, 0)
+
+  excerptBus.pending = null
+  excerptBus.publish({ text: 'x', sessionId: 's1' })
+  assert.equal(excerptBus.takeFor('other'), null)
+  assert.equal(excerptBus.pending.sessionId, 's1')
+  assert.equal(excerptBus.takeFor('s1').text, 'x')
+  assert.equal(excerptBus.pending, null)
 })
