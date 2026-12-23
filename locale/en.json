@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Notes workbench",
-    "description": "Click Notes in the conversation header to open a local Markdown notes workbench in the right sidebar, alongside the conversation: paste content, add tags, insert images by pasting, dropping, or URL, then search, edit, and delete notes. Each note is one Markdown file with YAML front matter; its body may be empty, and images live under the notes folder's assets directory. Choose a notes folder on first use. Only notes created by this plugin are managed. No model calls or AI rewriting. Images: PNG, JPEG, GIF, WebP, or BMP, up to 20 MB each."
+    "description": "Click Notes in the conversation header to open a local Markdown notes workbench in the right sidebar, alongside the conversation: create, search, sort, pin and tag notes, edit with a split Markdown/preview view, paste rich text as Markdown, insert images by pasting or dropping, restore deleted notes from a recycle bin, preview, import or adopt ordinary Markdown files, save a conversation selection as an excerpt with a link back to the source session, adjust display appearance, and annotate images with shapes that can be baked into a new PNG. Each note is one Markdown file with YAML front matter; its body may be empty, and images live under the notes folder's assets directory. Choose a notes folder on first use. The plugin manages its own notes plus explicitly imported Markdown, makes no model calls, and performs no AI rewriting. Images: PNG, JPEG, GIF, WebP, or BMP, up to 20 MB each."
   }
 }
