@@ -221,8 +221,6 @@ window.__ModuleLoader__.load({
       symbolGroupLatin: '拉丁 / 音标',
       symbolGroupMisc: '符号',
       symbolHint: '点击插入到光标处；可连续插入，按 Esc 关闭。',
-      modeSplit: '分屏',
-      splitUnavailable: '容器太窄，无法分屏（至少需要 640px）',
       excerptAdd: '存到笔记',
       excerptAddHint: '把选中的内容摘录到笔记工作台',
       excerptSourceLine: '摘录自会话「{title}」',
@@ -461,8 +459,6 @@ window.__ModuleLoader__.load({
       symbolGroupLatin: 'Latin / phonetic',
       symbolGroupMisc: 'Symbols',
       symbolHint: 'Click a symbol to insert it at the caret; insert several, Esc closes.',
-      modeSplit: 'Split',
-      splitUnavailable: 'The container is too narrow to split (needs at least 640px)',
       excerptAdd: 'Save to notes',
       excerptAddHint: 'Save the selected text to the notes workbench',
       excerptSourceLine: 'Excerpt from conversation “{title}”',
@@ -1494,12 +1490,6 @@ window.__ModuleLoader__.load({
 .dn-symbol-btn:hover { border-color: var(--dn-accent); background: color-mix(in srgb, var(--dn-accent) 10%, var(--dn-surface)); }
 .dn-editor-body { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; }
 .dn-editor-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.dn-editor-split { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; }
-.dn-split-pane { flex: 1 1 50%; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.dn-split-pane + .dn-split-pane { margin-left: 14px; padding-left: 14px; border-left: 1px solid var(--dn-border); }
-.dn-split-editor { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.dn-split-preview { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.dn-split-preview > .dn-preview { min-height: 0; }
 .dn-outline {
   flex: 0 0 auto;
   width: 180px;
@@ -2300,6 +2290,7 @@ window.__ModuleLoader__.load({
     const SIDE_MAX_WIDTH = 360
     const SIDE_DEFAULT_WIDTH = 224
     const SINGLE_PANE_WIDTH = 360
+    const AUTO_COLLAPSE_WIDTH = 720
 
     const markdownHighlightStyle = HighlightStyle.define([
       { tag: highlightTags.heading, color: 'var(--dn-text)', fontWeight: '650' },
@@ -2588,7 +2579,6 @@ window.__ModuleLoader__.load({
       const saveRef = useRef({ inflight: false, promise: null })
       const uiLoadedRef = useRef(false)
       const sideDragRef = useRef(null)
-      const scrollSyncRef = useRef({ lockUntil: 0, source: '' })
       const appearanceTimerRef = useRef(0)
       const appearanceLoadedRef = useRef(false)
 
@@ -2607,7 +2597,6 @@ window.__ModuleLoader__.load({
 
       const dirty = useMemo(() => !snapshotMatches(editor, baseline), [editor, baseline])
       const busy = deleting || uploading > 0 || editorLoading
-      const splitAvailable = containerWidth >= 640
       const outlineAvailable = containerWidth >= 760
       const highlightTerms = useMemo(() => queryDebounced.toLowerCase().split(/\s+/).filter(Boolean), [queryDebounced])
       const outlineItems = useMemo(() => parseOutline(editor ? editor.body : ''), [editor && editor.body])
@@ -2738,11 +2727,6 @@ window.__ModuleLoader__.load({
       }, [outlineOpen])
 
       useEffect(() => {
-        if (viewMode !== 'split') return
-        if (containerWidth > 0 && containerWidth < 640) setViewMode('markdown')
-      }, [viewMode, containerWidth])
-
-      useEffect(() => {
         const listener = () => setExcerptTick((tick) => tick + 1)
         excerptBus.listeners.add(listener)
         return () => { excerptBus.listeners.delete(listener) }
@@ -2813,31 +2797,15 @@ window.__ModuleLoader__.load({
         if (preview) preview.scrollTop = previewScrollRef.current
       }, [viewMode, editor && editor.id])
 
+      // Narrow layout: opening a note (or a plain Markdown preview) collapses
+      // the list so the note gets the full container width. The topbar list
+      // button still expands it on demand; wide containers keep both visible.
+      const noteViewKey = editor ? editor.id : foreignNote ? `foreign:${foreignNote.file}` : ''
       useEffect(() => {
-        if (viewMode !== 'split') return undefined
-        const view = cmRef.current
-        const preview = previewRef.current
-        if (!view || !preview) return undefined
-        const sync = (source, from, to) => () => {
-          const now = Date.now()
-          const lock = scrollSyncRef.current
-          if (lock.source && lock.source !== source && now < lock.lockUntil) return
-          const maxFrom = from.scrollHeight - from.clientHeight
-          const maxTo = to.scrollHeight - to.clientHeight
-          if (maxFrom <= 0 || maxTo <= 0) return
-          const ratio = Math.max(0, Math.min(1, from.scrollTop / maxFrom))
-          scrollSyncRef.current = { source, lockUntil: now + 180 }
-          to.scrollTop = Math.round(ratio * maxTo)
-        }
-        const onEditor = sync('editor', view.scrollDOM, preview)
-        const onPreview = sync('preview', preview, view.scrollDOM)
-        view.scrollDOM.addEventListener('scroll', onEditor, { passive: true })
-        preview.addEventListener('scroll', onPreview, { passive: true })
-        return () => {
-          view.scrollDOM.removeEventListener('scroll', onEditor)
-          preview.removeEventListener('scroll', onPreview)
-        }
-      }, [viewMode, editor && editor.id])
+        if (!noteViewKey) return
+        if (containerWidth < SINGLE_PANE_WIDTH || containerWidth >= AUTO_COLLAPSE_WIDTH) return
+        setSideCollapsed(true)
+      }, [noteViewKey, containerWidth])
 
       useEffect(() => {
         const anyOverlay = settingsOpen || !!previewImage || !!linkDialog || symbolPanel
@@ -2974,7 +2942,10 @@ window.__ModuleLoader__.load({
 
       async function openNote(id) {
         if (busy) return
-        if (editor && editor.id === id) return
+        if (editor && editor.id === id) {
+          if (containerWidth >= SINGLE_PANE_WIDTH && containerWidth < AUTO_COLLAPSE_WIDTH) setSideCollapsed(true)
+          return
+        }
         if (latestRef.current && latestRef.current.editor) {
           const flushed = await flushPendingSave()
           if (!flushed) return
@@ -4015,7 +3986,6 @@ window.__ModuleLoader__.load({
 
       function switchViewMode(next) {
         if (!editor || next === viewMode) return
-        if (next === 'split' && containerWidth < 640) return
         const view = cmRef.current
         if (view) {
           const sel = view.state.selection.main
@@ -4039,7 +4009,6 @@ window.__ModuleLoader__.load({
           nextView.focus()
           nextView.dispatch({ selection: { anchor, head } })
           nextView.scrollDOM.scrollTop = saved.top
-          if (next === 'split' && previewRef.current) previewRef.current.scrollTop = previewScrollRef.current
         })
       }
 
@@ -4628,14 +4597,6 @@ window.__ModuleLoader__.load({
                     }, t('modePreview')),
                     h('button', {
                       type: 'button',
-                      className: `dn-mode-btn${viewMode === 'split' ? ' dn-active' : ''}`,
-                      onClick: () => switchViewMode('split'),
-                      'aria-pressed': viewMode === 'split',
-                      disabled: busy || !splitAvailable,
-                      title: splitAvailable ? undefined : t('splitUnavailable'),
-                    }, t('modeSplit')),
-                    h('button', {
-                      type: 'button',
                       className: `dn-mode-btn${viewMode === 'markdown' ? ' dn-active' : ''}`,
                       onClick: () => switchViewMode('markdown'),
                       'aria-pressed': viewMode === 'markdown',
@@ -4768,11 +4729,7 @@ window.__ModuleLoader__.load({
                 viewMode !== 'preview' ? formatBar : null,
                 h('div', { className: 'dn-editor-body' },
                   h('div', { className: 'dn-editor-main' },
-                    viewMode === 'split'
-                      ? h('div', { className: 'dn-editor-split' },
-                        h('div', { className: 'dn-split-pane dn-split-editor' }, editorPane),
-                        h('div', { className: 'dn-split-pane dn-split-preview' }, previewPane))
-                      : viewMode === 'preview' ? previewPane : editorPane),
+                    viewMode === 'preview' ? previewPane : editorPane),
                   outlineOpen && outlineAvailable
                     ? h('aside', { className: 'dn-outline', role: 'navigation', 'aria-label': t('outlineNav') },
                       h('div', { className: 'dn-outline-title' }, t('outline')),

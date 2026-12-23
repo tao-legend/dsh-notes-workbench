@@ -1,7 +1,7 @@
 {
   "name": "dsh-notes-workbench",
   "version": "0.3.0",
-  "description": "A local Markdown notes workbench inside DSH: CodeMirror editor with formatting and shortcuts, save on demand with automatic save before leaving a note, resizable split layout, Markdown import/adoption, recycle bin, appearance settings, image annotations and conversation excerpts.",
+  "description": "A local Markdown notes workbench inside DSH: CodeMirror editor with formatting and shortcuts, save on demand with automatic save before leaving a note, resizable list and body layout that collapses the list for narrow sidebars, Markdown import/adoption, recycle bin, appearance settings, image annotations and conversation excerpts.",
   "icon": "./icon.svg",
   "license": "MIT",
   "author": "tao-legend",
