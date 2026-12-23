@@ -2295,8 +2295,6 @@ window.__ModuleLoader__.load({
       return !!fence
     }
 
-    const AUTO_SAVE_DELAY = 800
-    const AUTO_RETRY_DELAY = 3000
     const UI_PREFS_KEY = 'dsh-notes-workbench:ui-v1'
     const SIDE_MIN_WIDTH = 180
     const SIDE_MAX_WIDTH = 360
@@ -2587,10 +2585,8 @@ window.__ModuleLoader__.load({
       const markdownScrollRef = useRef({ top: 0, start: null, end: null })
       const cmRef = useRef(null)
       const latestRef = useRef(null)
-      const autoRef = useRef({ timer: 0, retryTimer: 0, inflight: false, promise: null })
-      const saveNoteRef = useRef(null)
+      const saveRef = useRef({ inflight: false, promise: null })
       const uiLoadedRef = useRef(false)
-      const titleDirtyRef = useRef(false)
       const sideDragRef = useRef(null)
       const scrollSyncRef = useRef({ lockUntil: 0, source: '' })
       const appearanceTimerRef = useRef(0)
@@ -2777,45 +2773,8 @@ window.__ModuleLoader__.load({
         return undefined
       }, [excerptTick, overview && overview.configured, overview && overview.vaultPath, busy, importing, props.sessionId])
 
-      // Debounced auto-save. One save is in flight at a time; the effect
-      // re-arms itself after the save finishes when edits remain. Failures
-      // surface in editorError, which pauses the timer until the user retries
-      // or edits again.
-      useEffect(() => {
-        const a = autoRef.current
-        if (a.timer) {
-          window.clearTimeout(a.timer)
-          a.timer = 0
-        }
-        if (!editor || editorLoading) return undefined
-        if (saving || deleting || uploading > 0) return undefined
-        if (editorError && editorError.code !== 'warning') return undefined
-        if (snapshotMatches(editor, baseline)) return undefined
-        if (!String(editor.title || '').trim()) return undefined
-        if (a.retryTimer) {
-          window.clearTimeout(a.retryTimer)
-          a.retryTimer = 0
-        }
-        const timer = window.setTimeout(() => {
-          if (autoRef.current.timer === timer) autoRef.current.timer = 0
-          if (saveNoteRef.current) void saveNoteRef.current({ auto: true })
-        }, AUTO_SAVE_DELAY)
-        a.timer = timer
-        return () => {
-          if (a.timer === timer) {
-            window.clearTimeout(timer)
-            a.timer = 0
-          }
-        }
-      }, [editor, baseline, saving, editorLoading, deleting, uploading, editorError])
-
       useEffect(() => () => {
-        const a = autoRef.current
-        if (a.timer) window.clearTimeout(a.timer)
-        if (a.retryTimer) window.clearTimeout(a.retryTimer)
         if (appearanceTimerRef.current) window.clearTimeout(appearanceTimerRef.current)
-        a.timer = 0
-        a.retryTimer = 0
       }, [])
 
       useEffect(() => {
@@ -2989,26 +2948,12 @@ window.__ModuleLoader__.load({
         }
       }
 
-      function cancelAutoTimers() {
-        const a = autoRef.current
-        if (a.timer) {
-          window.clearTimeout(a.timer)
-          a.timer = 0
-        }
-        if (a.retryTimer) {
-          window.clearTimeout(a.retryTimer)
-          a.retryTimer = 0
-        }
-      }
-
       function leaveEditor() {
         const cur = latestRef.current || { editor, baseline }
         if (cur.editor && !snapshotMatches(cur.editor, cur.baseline)) {
           if (!window.confirm(t('discardConfirm'))) return false
         }
         const previous = cur.editor
-        cancelAutoTimers()
-        titleDirtyRef.current = false
         loadSeqRef.current += 1
         setEditor(null)
         setBaseline(null)
@@ -3046,7 +2991,6 @@ window.__ModuleLoader__.load({
           ])
           if (loadSeqRef.current !== seq) return
           const note = { ...result.note, isNew: false }
-          titleDirtyRef.current = false
           setEditor(note)
           setBaseline(snapshotOf(note))
           setAnnotations((annotationResult && annotationResult.annotations) || {})
@@ -3083,7 +3027,6 @@ window.__ModuleLoader__.load({
           setQuery('')
           setQueryDebounced('')
           setActiveTag(null)
-          titleDirtyRef.current = false
           setEditor({
             id: result.id,
             title: '',
@@ -3142,7 +3085,6 @@ window.__ModuleLoader__.load({
             sourceSessionId: String(item.sessionId || ''),
             sourceSessionTitle: sourceTitle,
           }
-          titleDirtyRef.current = false
           setEditor(draft)
           setBaseline({ title: '', body: '', tags: [], pinned: false })
           setEditorError(null)
@@ -3203,7 +3145,6 @@ window.__ModuleLoader__.load({
           const note = { ...result.note, isNew: false }
           const seq = loadSeqRef.current + 1
           loadSeqRef.current = seq
-          titleDirtyRef.current = false
           setEditor(note)
           setBaseline(snapshotOf(note))
           setEditorError(null)
@@ -3736,23 +3677,23 @@ window.__ModuleLoader__.load({
         if (files && files.length > 0) void handleImageFiles(files, true)
       }
 
-      // One actual save request. It is deliberately independent of React
-      // state updates: refs carry the latest snapshot into and out of the
-      // async request so edits made while a save is in flight are never lost.
+      // One actual save request. Saving is action-driven: it runs from the
+      // Save button / Ctrl+S, or from flushPendingSave() before leaving a note
+      // or switching folders. There is no background timer. Refs carry the
+      // latest snapshot into and out of the async request so edits made while
+      // a save is in flight are never lost.
       async function saveNote(options = {}) {
         const auto = !!options.auto
         const force = !!options.force
-        const a = autoRef.current
+        const a = saveRef.current
         const cur = latestRef.current || {}
         const ed = cur.editor
         if (!ed || a.inflight) return false
         if (cur.deleting || cur.editorLoading || (cur.uploading || 0) > 0) return false
         const title = String(ed.title || '').trim()
         if (!title) {
-          if (!auto) {
-            setEditorError({ message: t('titleRequired'), code: 'validation', field: 'title' })
-            if (titleRef.current) titleRef.current.focus()
-          }
+          setEditorError({ message: t('titleRequired'), code: 'validation', field: 'title' })
+          if (titleRef.current) titleRef.current.focus()
           return false
         }
         const sent = { title, body: ed.body, tags: [...ed.tags] }
@@ -3778,7 +3719,6 @@ window.__ModuleLoader__.load({
                 if (ed.contentHash) payload.expectedHash = ed.contentHash
                 else if (ed.revision !== null && ed.revision !== undefined) payload.expectedRevision = ed.revision
               }
-              payload.renameFile = options.rename === true
             }
             const result = await API.saveNote(payload)
             const saved = { ...result.note, isNew: false }
@@ -3798,7 +3738,6 @@ window.__ModuleLoader__.load({
               setEditor(nextEditor)
               setBaseline(nextBaseline)
             }
-            if (ed.isNew || options.rename === true) titleDirtyRef.current = false
             setImageError(null)
             setRefreshTick((tick) => tick + 1)
             if (!auto) notify('success', t('saveSuccess'))
@@ -3815,15 +3754,6 @@ window.__ModuleLoader__.load({
               field: errorFieldFromMessage(message),
               retryable: code !== 'conflict' && code !== 'not-found' && code !== 'validation',
             })
-            if (auto && !options.retry
-              && code !== 'conflict' && code !== 'not-found' && code !== 'validation' && code !== 'invalid-input') {
-              if (a.retryTimer) window.clearTimeout(a.retryTimer)
-              const retryHandle = window.setTimeout(() => {
-                if (a.retryTimer === retryHandle) a.retryTimer = 0
-                if (saveNoteRef.current) void saveNoteRef.current({ auto: true, retry: true })
-              }, AUTO_RETRY_DELAY)
-              a.retryTimer = retryHandle
-            }
             return false
           } finally {
             a.inflight = false
@@ -3834,16 +3764,15 @@ window.__ModuleLoader__.load({
         a.promise = run
         return run
       }
-      saveNoteRef.current = saveNote
 
-      // Flush any pending debounce/in-flight save before navigating away or
-      // changing the folder. Returns false when the pending work could not be
-      // saved (the error banner explains why and the caller must stay put).
-      async function flushPendingSave(options = {}) {
-        const a = autoRef.current
-        const rename = options.rename === true
-        cancelAutoTimers()
-        for (let attempt = 0; attempt < 5; attempt += 1) {
+      // Save unsaved edits before navigating away or changing the folder.
+      // Waits for an in-flight request, then saves once if the note is still
+      // dirty; repeats only when the user edited during that request (at most
+      // three attempts). Returns false when the work could not be saved (the
+      // error banner explains why and the caller must stay put).
+      async function flushPendingSave() {
+        const a = saveRef.current
+        for (let attempt = 0; attempt < 3; attempt += 1) {
           if (a.inflight && a.promise) {
             const ok = await a.promise
             if (!ok) return false
@@ -3852,11 +3781,9 @@ window.__ModuleLoader__.load({
           const cur = latestRef.current || {}
           const ed = cur.editor
           if (!ed) return true
-          const clean = snapshotMatches(ed, cur.baseline)
-          if (clean && !(rename && titleDirtyRef.current)) return true
+          if (snapshotMatches(ed, cur.baseline)) return true
           if (!String(ed.title || '').trim()) return true
-          const ok = await saveNote({ auto: true, rename })
-          if (!ok) return false
+          if (!(await saveNote({ auto: true }))) return false
         }
         return true
       }
@@ -3885,30 +3812,20 @@ window.__ModuleLoader__.load({
           if (titleRef.current) titleRef.current.focus()
           return
         }
-        const ok = await flushPendingSave({ rename: true })
+        const ok = await flushPendingSave()
         if (ok) notify('success', t('saveSuccess'))
-      }
-
-      function commitTitleOnBlur() {
-        if (!titleDirtyRef.current) return
-        const cur = latestRef.current || {}
-        if (!cur.editor || cur.deleting || (cur.uploading || 0) > 0) return
-        if (!String(cur.editor.title || '').trim()) return
-        void flushPendingSave({ rename: true })
       }
 
       async function overwriteCurrent() {
         const cur = latestRef.current || {}
         if (!cur.editor) return
         if (!window.confirm(t('overwriteConfirm'))) return
-        cancelAutoTimers()
-        await saveNote({ force: true, rename: true })
+        await saveNote({ force: true })
       }
 
       async function reloadCurrentNote() {
         if (!editor || editor.isNew || busy) return
         if (dirty && !window.confirm(t('reloadConfirm'))) return
-        cancelAutoTimers()
         const id = editor.id
         const seq = loadSeqRef.current + 1
         loadSeqRef.current = seq
@@ -3921,7 +3838,6 @@ window.__ModuleLoader__.load({
           ])
           if (loadSeqRef.current !== seq) return
           const note = { ...result.note, isNew: false }
-          titleDirtyRef.current = false
           setEditor(note)
           setBaseline(snapshotOf(note))
           setAnnotations((annotationResult && annotationResult.annotations) || {})
@@ -3936,8 +3852,7 @@ window.__ModuleLoader__.load({
 
       async function deleteCurrent() {
         if (!editor || deleting || uploading > 0) return
-        cancelAutoTimers()
-        const a = autoRef.current
+        const a = saveRef.current
         if (a.inflight && a.promise) {
           try { await a.promise } catch { /* the banner explains a failed save */ }
         }
@@ -3950,7 +3865,6 @@ window.__ModuleLoader__.load({
           setDeleting(true)
           try {
             await API.discardDraft(ed.id)
-            titleDirtyRef.current = false
             setEditor(null)
             setBaseline(null)
             setAnnotations({})
@@ -3968,7 +3882,6 @@ window.__ModuleLoader__.load({
         setDeleting(true)
         try {
           const result = await API.deleteNote(ed.id)
-          titleDirtyRef.current = false
           setEditor(null)
           setBaseline(null)
           setAnnotations({})
@@ -4069,8 +3982,6 @@ window.__ModuleLoader__.load({
             setSettingsSaving(false)
             return
           }
-          cancelAutoTimers()
-          titleDirtyRef.current = false
           setEditor(null)
           setBaseline(null)
           setEditorError(null)
@@ -4773,10 +4684,8 @@ window.__ModuleLoader__.load({
                   type: 'text',
                   value: editor.title,
                   onChange: (event) => {
-                    titleDirtyRef.current = true
                     patchEditor({ title: event.target.value })
                   },
-                  onBlur: commitTitleOnBlur,
                   placeholder: t('titlePlaceholder'),
                   maxLength: 200,
                   'aria-label': t('titlePlaceholder'),
