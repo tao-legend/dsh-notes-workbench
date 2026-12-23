@@ -144,10 +144,9 @@ window.__ModuleLoader__.load({
       moreTags: '更多标签：{tags}',
       localDraft: '本地草稿 · 未保存',
       savedAt: '已保存 {time}',
-      fullscreenEnter: '全屏编辑笔记',
-      fullscreenExit: '退出全屏',
       listToggleShow: '显示笔记列表',
       listToggleHide: '收起笔记列表',
+      resizeHint: '拖动右侧栏左边缘可加宽笔记区（对话保持可见）',
       listSeparator: '调整笔记列表宽度',
       listSeparatorHint: '拖动调整宽度；双击恢复默认',
       formatTools: '格式工具栏',
@@ -382,10 +381,9 @@ window.__ModuleLoader__.load({
       moreTags: 'More tags: {tags}',
       localDraft: 'Local draft · not saved',
       savedAt: 'Saved {time}',
-      fullscreenEnter: 'Expand notes to full screen',
-      fullscreenExit: 'Exit full screen',
       listToggleShow: 'Show note list',
       listToggleHide: 'Hide note list',
+      resizeHint: "Drag the sidebar's left edge to widen the notes area (conversation stays visible)",
       listSeparator: 'Resize the note list',
       listSeparatorHint: 'Drag to resize; double-click to reset',
       formatTools: 'Formatting toolbar',
@@ -582,6 +580,17 @@ window.__ModuleLoader__.load({
   text-overflow: ellipsis;
 }
 .dn-topbar-spacer { flex: 1 1 auto; }
+.dn-resize-hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: 4px;
+  overflow: hidden;
+  color: var(--dn-muted);
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .dn-content { flex: 1 1 auto; min-height: 0; display: flex; }
 .dn-content > * { flex: 1 1 auto; min-width: 0; }
 .dn-main {
@@ -1619,6 +1628,7 @@ window.__ModuleLoader__.load({
   .dn-fmt-btn { min-width: 24px; padding: 0 4px; }
 }
 @container (max-width: 480px) {
+  .dn-root .dn-resize-hint { display: none; }
   .dn-modal-backdrop { padding: 12px; }
   .dn-onboarding { padding: 18px; }
   .dn-path-row { flex-wrap: wrap; }
@@ -2514,7 +2524,7 @@ window.__ModuleLoader__.load({
     }
 
     function NotesWorkbench(props) {
-      const { t, pickDirectory, setFullscreen } = props
+      const { t, pickDirectory } = props
       const tabInfo = typeof props.useTabInfo === 'function' ? props.useTabInfo() : null
       const draftKey = `${DRAFT_KEY}:${tabInfo && tabInfo.tab && tabInfo.tab.id ? tabInfo.tab.id : 'default'}`
 
@@ -4768,6 +4778,9 @@ window.__ModuleLoader__.load({
                   }, h(Icon, { name: 'sidebar', size: 16 }))
                   : null),
               h('div', { className: 'dn-topbar-spacer' }),
+              showEditor && !isFullscreen
+                ? h('span', { className: 'dn-resize-hint', title: t('resizeHint') }, t('resizeHint'))
+                : null,
               h('button', {
                 type: 'button',
                 className: 'dn-icon-btn',
@@ -4783,14 +4796,6 @@ window.__ModuleLoader__.load({
                 title: t('appearanceSettings'),
                 'aria-label': t('appearanceSettings'),
               }, h(Icon, { name: 'palette', size: 16 })),
-              h('button', {
-                type: 'button',
-                className: 'dn-icon-btn',
-                onClick: () => { if (typeof setFullscreen === 'function') setFullscreen(!isFullscreen) },
-                title: isFullscreen ? t('fullscreenExit') : t('fullscreenEnter'),
-                'aria-label': isFullscreen ? t('fullscreenExit') : t('fullscreenEnter'),
-                'aria-pressed': isFullscreen,
-              }, h(Icon, { name: isFullscreen ? 'minimize' : 'maximize', size: 16 })),
               h('button', {
                 type: 'button',
                 className: 'dn-icon-btn',
@@ -5189,18 +5194,6 @@ window.__ModuleLoader__.load({
         inject: () => ({
           pickDirectory,
           openSession: openSessionById,
-          setFullscreen: (next) => {
-            try {
-              if (next) ctx.sidebarRight.enterFullscreen()
-              else ctx.sidebarRight.exitFullscreen()
-            } catch (error) {
-              try {
-                ctx.logger.warn(`[dsh-notes] 无法切换全屏：${error instanceof Error ? error.message : String(error)}`)
-              } catch {
-                // Best-effort only.
-              }
-            }
-          },
         }),
       }, NotesWorkbench))
 
