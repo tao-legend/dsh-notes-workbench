@@ -64,7 +64,7 @@ window.__ModuleLoader__.load({
       warnings: '已跳过 {count} 个文件',
       backToList: '返回列表',
       titlePlaceholder: '笔记标题',
-      bodyPlaceholder: '在这里粘贴内容…\n\n支持 Markdown；代码块、表格会原样保存。图片可以直接粘贴、拖入，或用图片按钮插入。',
+      bodyPlaceholder: '在这里粘贴内容… 支持 Markdown；图片可粘贴、拖入或用工具栏插入。',
       save: '保存',
       saving: '保存中…',
       saved: '已保存',
@@ -304,7 +304,7 @@ window.__ModuleLoader__.load({
       warnings: '{count} files skipped',
       backToList: 'Back to list',
       titlePlaceholder: 'Note title',
-      bodyPlaceholder: 'Paste your content here…\n\nMarkdown is supported; code blocks and tables are kept as-is. Images can be pasted, dropped, or inserted with the image button above.',
+      bodyPlaceholder: 'Paste your content here… Markdown is supported; images can be pasted, dropped, or inserted from the toolbar.',
       save: 'Save',
       saving: 'Saving…',
       saved: 'Saved',
@@ -994,14 +994,30 @@ window.__ModuleLoader__.load({
 }
 .dn-cm .cm-content { padding: 8px 2px; caret-color: var(--dn-text); }
 .dn-cm .cm-line { padding: 0; }
-.dn-cm .cm-placeholder { color: var(--dn-muted); opacity: 0.8; }
+.dn-cm .cm-placeholder {
+  color: var(--dn-muted);
+  opacity: 0.85;
+  display: inline-block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
+}
 .dn-cm .cm-content ::selection { background: color-mix(in srgb, var(--dn-accent) 24%, transparent); }
 .dn-cm .cm-editor .cm-selectionBackground,
 .dn-cm .cm-editor.cm-focused .cm-selectionBackground,
 .dn-cm .cm-editor .cm-selectionBackground.cm-selectionBackground {
   background: color-mix(in srgb, var(--dn-accent) 24%, transparent) !important;
 }
-.dn-cm .cm-cursor, .dn-cm .cm-dropCursor { border-left-color: var(--dn-text); border-left-width: 1.5px; }
+.dn-cm .cm-cursor, .dn-cm .cm-dropCursor {
+  border-left-color: var(--dn-text);
+  border-left-width: 1.5px;
+  /* Keep the caret at the height of the glyphs rather than the whole line box.
+     An empty first line holds a multi-line placeholder, which otherwise makes
+     the caret on that line span every placeholder line. */
+  max-height: calc(var(--dn-editor-font-size, 13px) * 1.35);
+}
 .dn-cm .cm-panels { background: var(--dn-surface); color: var(--dn-text); border-color: var(--dn-border); }
 .dn-cm .cm-panels.cm-panels-top { border-bottom: 1px solid var(--dn-border); }
 .dn-cm .cm-panel.cm-search { padding: 6px 4px; font: inherit; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
@@ -1037,40 +1053,44 @@ window.__ModuleLoader__.load({
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   flex-wrap: nowrap;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 5px 0 6px;
+  padding: 4px 0 5px;
   border-bottom: 1px solid var(--dn-border);
   scrollbar-width: none;
 }
 .dn-format-bar::-webkit-scrollbar { display: none; }
-.dn-fmt-group { display: inline-flex; align-items: center; gap: 1px; flex: 0 0 auto; }
-.dn-fmt-sep { flex: 0 0 auto; width: 1px; height: 16px; margin: 0 4px; background: var(--dn-border); }
+.dn-fmt-group { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.dn-fmt-sep { flex: 0 0 auto; width: 1px; height: 15px; margin: 0 5px; background: color-mix(in srgb, var(--dn-border) 85%, transparent); }
 .dn-fmt-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
   min-width: 26px;
   height: 26px;
-  padding: 0 5px;
+  padding: 0 6px;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--dn-muted);
   font-size: 12px;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color .12s ease, color .12s ease;
 }
-.dn-fmt-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--dn-text) 7%, transparent); color: var(--dn-text); }
+.dn-fmt-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--dn-text) 8%, transparent); color: var(--dn-text); }
+.dn-fmt-btn:active:not(:disabled) { background: color-mix(in srgb, var(--dn-text) 14%, transparent); }
+.dn-fmt-btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--dn-accent) 60%, transparent); outline-offset: 1px; }
 .dn-fmt-btn:disabled { opacity: 0.4; cursor: default; }
+.dn-fmt-glyph { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+.dn-fmt-btn.dn-fmt-heading { font-size: 11px; font-weight: 700; letter-spacing: .01em; }
 .dn-fmt-btn.dn-fmt-strong { font-weight: 700; }
 .dn-fmt-btn.dn-fmt-em { font-style: italic; font-family: Georgia, "Times New Roman", serif; }
-.dn-fmt-btn.dn-fmt-strike { text-decoration: line-through; }
-.dn-fmt-btn.dn-fmt-mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11px; }
+.dn-fmt-btn.dn-fmt-strike { text-decoration: line-through; text-decoration-thickness: 1.5px; }
 .dn-fmt-btn.dn-fmt-hidden { display: none; }
 .dn-editor-footer {
   flex: 0 0 auto;
@@ -2087,10 +2107,71 @@ window.__ModuleLoader__.load({
           h('circle', { cx: '4.5', cy: '12', r: '1', fill: 'currentColor', stroke: 'none' }),
           h('circle', { cx: '4.5', cy: '18', r: '1', fill: 'currentColor', stroke: 'none' }))
       }
+      if (name === 'undo') {
+        return h('svg', svgProps,
+          h('path', { d: 'M8.5 6 4.5 10l4 4' }),
+          h('path', { d: 'M4.5 10H14a5 5 0 0 1 0 10h-3.5' }))
+      }
+      if (name === 'redo') {
+        return h('svg', svgProps,
+          h('path', { d: 'M15.5 6l4 4-4 4' }),
+          h('path', { d: 'M19.5 10H10a5 5 0 0 0 0 10h3.5' }))
+      }
+      if (name === 'search') {
+        return h('svg', svgProps,
+          h('circle', { cx: 11, cy: 11, r: 6.5 }),
+          h('path', { d: 'm16.2 16.2 4.3 4.3' }))
+      }
+      if (name === 'quote') {
+        return h('svg', svgProps,
+          h('path', { d: 'M10 7v4.5a3.5 3.5 0 1 0-3.5 3.5' }),
+          h('path', { d: 'M18 7v4.5a3.5 3.5 0 1 0-3.5 3.5' }))
+      }
+      if (name === 'list') {
+        return h('svg', svgProps,
+          h('path', { d: 'M9 6h11M9 12h11M9 18h11' }),
+          h('circle', { cx: 4.5, cy: 6, r: 1.2, fill: 'currentColor', stroke: 'none' }),
+          h('circle', { cx: 4.5, cy: 12, r: 1.2, fill: 'currentColor', stroke: 'none' }),
+          h('circle', { cx: 4.5, cy: 18, r: 1.2, fill: 'currentColor', stroke: 'none' }))
+      }
+      if (name === 'listOrdered') {
+        return h('svg', svgProps,
+          h('path', { d: 'M10 6h10M10 12h10M10 18h10' }),
+          h('path', { d: 'M4.2 6.4 5.8 5v6' }),
+          h('path', { d: 'M4 15.4a1.7 1.7 0 0 1 3.4 0c0 1.7-3.4 2.6-3.4 4.4h3.4' }))
+      }
+      if (name === 'checkSquare') {
+        return h('svg', svgProps,
+          h('rect', { x: 4, y: 5, width: 16, height: 14, rx: 2.5 }),
+          h('path', { d: 'm8.5 12.2 2.6 2.6 4.6-5.4' }))
+      }
+      if (name === 'code') {
+        return h('svg', svgProps,
+          h('path', { d: 'M9.5 8.5 5.5 12l4 3.5M14.5 8.5l4 3.5-4 3.5' }))
+      }
+      if (name === 'codeBlock') {
+        return h('svg', svgProps,
+          h('rect', { x: 3.5, y: 5, width: 17, height: 14, rx: 2.5 }),
+          h('path', { d: 'M10 10.5 7.5 12.8l2.5 2.3M14 10.5l2.5 2.3-2.5 2.3' }))
+      }
+      if (name === 'link') {
+        return h('svg', svgProps,
+          h('path', { d: 'M10.5 13.5a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7l-1.3 1.3' }),
+          h('path', { d: 'M13.5 10.5a4 4 0 0 0-5.7 0L5.5 12.8a4 4 0 0 0 5.7 5.7l1.3-1.3' }))
+      }
+      if (name === 'rule') {
+        return h('svg', svgProps,
+          h('path', { d: 'M4 12h16' }))
+      }
+      if (name === 'omega') {
+        return h('svg', svgProps,
+          h('path', { d: 'M6.5 18.5h11' }),
+          h('path', { d: 'M8.5 18.5c0-3.2-1.1-4.6-2.5-6A4.7 4.7 0 0 1 12 6.4a4.7 4.7 0 0 1 6 6.1c-1.4 1.4-2.5 2.8-2.5 6' }))
+      }
       return null
     }
 
-    function FormatButton({ kind, glyph, label, shortcut, className, onFormat, vector }) {
+    function FormatButton({ kind, glyph, icon, label, shortcut, className, onFormat }) {
       return h('button', {
         type: 'button',
         className: `dn-fmt-btn${className ? ` ${className}` : ''}`,
@@ -2099,7 +2180,9 @@ window.__ModuleLoader__.load({
         'aria-keyshortcuts': shortcut || undefined,
         onMouseDown: (event) => event.preventDefault(),
         onClick: () => { if (onFormat) onFormat(kind) },
-      }, glyph ? h('span', { 'aria-hidden': true }, glyph) : vector)
+      }, icon
+        ? h(Icon, { name: icon, size: 15 })
+        : h('span', { className: 'dn-fmt-glyph', 'aria-hidden': true }, glyph))
     }
 
     const ANNOTATION_COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#0a84ff', '#af52de', '#ffffff', '#111111']
@@ -4230,31 +4313,31 @@ window.__ModuleLoader__.load({
 
       const formatBar = h('div', { className: 'dn-format-bar', role: 'toolbar', 'aria-label': t('formatTools') },
         h('div', { className: 'dn-fmt-group' },
-          h(FormatButton, { kind: 'undo', glyph: '↶', label: t('fmtUndo'), shortcut: 'Ctrl+Z', onFormat: runFormat }),
-          h(FormatButton, { kind: 'redo', glyph: '↷', label: t('fmtRedo'), shortcut: 'Ctrl+Y', onFormat: runFormat }),
-          h(FormatButton, { kind: 'search', glyph: '⌕', label: t('fmtSearch'), shortcut: 'Ctrl+F', className: 'dn-fmt-optional', onFormat: runFormat })),
+          h(FormatButton, { kind: 'undo', icon: 'undo', label: t('fmtUndo'), shortcut: 'Ctrl+Z', onFormat: runFormat }),
+          h(FormatButton, { kind: 'redo', icon: 'redo', label: t('fmtRedo'), shortcut: 'Ctrl+Y', onFormat: runFormat }),
+          h(FormatButton, { kind: 'search', icon: 'search', label: t('fmtSearch'), shortcut: 'Ctrl+F', className: 'dn-fmt-optional', onFormat: runFormat })),
         h('span', { className: 'dn-fmt-sep' }),
         h('div', { className: 'dn-fmt-group' },
-          h(FormatButton, { kind: 'h1', glyph: 'H1', label: t('fmtH1'), onFormat: runFormat }),
-          h(FormatButton, { kind: 'h2', glyph: 'H2', label: t('fmtH2'), onFormat: runFormat }),
-          h(FormatButton, { kind: 'h3', glyph: 'H3', label: t('fmtH3'), className: 'dn-fmt-optional', onFormat: runFormat }),
+          h(FormatButton, { kind: 'h1', glyph: 'H1', label: t('fmtH1'), className: 'dn-fmt-heading', onFormat: runFormat }),
+          h(FormatButton, { kind: 'h2', glyph: 'H2', label: t('fmtH2'), className: 'dn-fmt-heading', onFormat: runFormat }),
+          h(FormatButton, { kind: 'h3', glyph: 'H3', label: t('fmtH3'), className: 'dn-fmt-heading dn-fmt-optional', onFormat: runFormat }),
           h(FormatButton, { kind: 'bold', glyph: 'B', label: t('fmtBold'), shortcut: 'Ctrl+B', className: 'dn-fmt-strong', onFormat: runFormat }),
           h(FormatButton, { kind: 'italic', glyph: 'I', label: t('fmtItalic'), shortcut: 'Ctrl+I', className: 'dn-fmt-em', onFormat: runFormat }),
           h(FormatButton, { kind: 'strike', glyph: 'S', label: t('fmtStrike'), shortcut: 'Ctrl+Shift+X', className: 'dn-fmt-strike dn-fmt-optional', onFormat: runFormat }),
-          h(FormatButton, { kind: 'code', glyph: '`', label: t('fmtCode'), shortcut: 'Ctrl+E', className: 'dn-fmt-mono', onFormat: runFormat })),
+          h(FormatButton, { kind: 'code', icon: 'code', label: t('fmtCode'), shortcut: 'Ctrl+E', onFormat: runFormat })),
         h('span', { className: 'dn-fmt-sep' }),
         h('div', { className: 'dn-fmt-group' },
-          h(FormatButton, { kind: 'quote', glyph: '❝', label: t('fmtQuote'), onFormat: runFormat }),
-          h(FormatButton, { kind: 'ul', glyph: '•', label: t('fmtUl'), shortcut: 'Ctrl+Shift+8', onFormat: runFormat }),
-          h(FormatButton, { kind: 'ol', glyph: '1.', label: t('fmtOl'), shortcut: 'Ctrl+Shift+7', onFormat: runFormat }),
-          h(FormatButton, { kind: 'task', glyph: '☑', label: t('fmtTask'), shortcut: 'Ctrl+Shift+9', className: 'dn-fmt-optional', onFormat: runFormat })),
+          h(FormatButton, { kind: 'quote', icon: 'quote', label: t('fmtQuote'), onFormat: runFormat }),
+          h(FormatButton, { kind: 'ul', icon: 'list', label: t('fmtUl'), shortcut: 'Ctrl+Shift+8', onFormat: runFormat }),
+          h(FormatButton, { kind: 'ol', icon: 'listOrdered', label: t('fmtOl'), shortcut: 'Ctrl+Shift+7', onFormat: runFormat }),
+          h(FormatButton, { kind: 'task', icon: 'checkSquare', label: t('fmtTask'), shortcut: 'Ctrl+Shift+9', className: 'dn-fmt-optional', onFormat: runFormat })),
         h('span', { className: 'dn-fmt-sep' }),
         h('div', { className: 'dn-fmt-group' },
-          h(FormatButton, { kind: 'codeblock', glyph: '</>', label: t('fmtCodeBlock'), className: 'dn-fmt-mono dn-fmt-optional', onFormat: runFormat }),
-          h(FormatButton, { kind: 'link', glyph: '↗', label: t('fmtLink'), shortcut: 'Ctrl+K', onFormat: runFormat }),
-          h(FormatButton, { kind: 'symbols', glyph: 'Ω', label: t('fmtSymbols'), onFormat: runFormat }),
-          h(FormatButton, { kind: 'image', glyph: null, label: t('fmtImage'), vector: h(Icon, { name: 'image', size: 14 }), onFormat: runFormat }),
-          h(FormatButton, { kind: 'hr', glyph: '—', label: t('fmtHr'), className: 'dn-fmt-optional', onFormat: runFormat })))
+          h(FormatButton, { kind: 'codeblock', icon: 'codeBlock', label: t('fmtCodeBlock'), className: 'dn-fmt-optional', onFormat: runFormat }),
+          h(FormatButton, { kind: 'link', icon: 'link', label: t('fmtLink'), shortcut: 'Ctrl+K', onFormat: runFormat }),
+          h(FormatButton, { kind: 'symbols', icon: 'omega', label: t('fmtSymbols'), onFormat: runFormat }),
+          h(FormatButton, { kind: 'image', icon: 'image', label: t('fmtImage'), onFormat: runFormat }),
+          h(FormatButton, { kind: 'hr', icon: 'rule', label: t('fmtHr'), className: 'dn-fmt-optional', onFormat: runFormat })))
 
       const previewPane = editor
         ? h('div', {
